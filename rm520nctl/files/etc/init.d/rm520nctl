@@ -1,0 +1,43 @@
+#!/bin/sh /etc/rc.common
+
+START=95
+STOP=10
+USE_PROCD=1
+
+PROG=/usr/bin/rm520nctl
+
+start_service() {
+	config_load rm520nctl
+
+	local enabled device baudrate socket poll_interval lock_rollback_timeout
+	local watchdog_enabled watchdog_target
+
+	config_get_bool enabled main enabled 1
+	[ "$enabled" -eq 1 ] || return 0
+
+	config_get device main device '/dev/ttyUSB2'
+	config_get baudrate main baudrate '115200'
+	config_get socket main socket '/run/rm520nctl.sock'
+	config_get poll_interval main poll_interval '5'
+	config_get lock_rollback_timeout main lock_rollback_timeout '120'
+	config_get_bool watchdog_enabled main watchdog_enabled 0
+	config_get watchdog_target main watchdog_target '223.5.5.5'
+
+	procd_open_instance
+	procd_set_param command "$PROG" daemon \
+		--device "$device" \
+		--baudrate "$baudrate" \
+		--socket "$socket" \
+		--poll-interval "$poll_interval" \
+		--lock-rollback-timeout "$lock_rollback_timeout" \
+		--watchdog-target "$watchdog_target"
+	[ "$watchdog_enabled" -eq 1 ] && procd_append_param command --watchdog-enabled
+	procd_set_param respawn
+	procd_set_param stderr 1
+	procd_set_param stdout 1
+	procd_close_instance
+}
+
+service_triggers() {
+	procd_add_reload_trigger "rm520nctl"
+}

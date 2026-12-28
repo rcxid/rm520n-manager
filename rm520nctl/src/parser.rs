@@ -293,8 +293,9 @@ pub fn parse_neighbour_cells(body: &str) -> Vec<NeighborCell> {
 }
 
 /// Parse `AT+QCAINFO`.
-/// Example PCC: `+QCAINFO: "PCC",627264,12,"NR5G BAND 78",1,123,-85,-11,-85,25`
-/// Example SCC: `+QCAINFO: "SCC",1650,100,"LTE BAND 3",1,100,-88,-10,-58,15`
+/// Example NR5G PCC: `+QCAINFO: "PCC",504990,12,"NR5G BAND 41",822`
+/// Example LTE  PCC: `+QCAINFO: "PCC",1650,100,"LTE BAND 3",1,100,-88,-10,-58,15`
+/// Example LTE  SCC: `+QCAINFO: "SCC",1650,100,"LTE BAND 3",1,100,-88,-10,-58,15`
 pub fn parse_qca_info(body: &str) -> Vec<CaCarrier> {
     let mut carriers = Vec::new();
     for line in body.lines() {
@@ -308,18 +309,36 @@ pub fn parse_qca_info(body: &str) -> Vec<CaCarrier> {
         if role != "PCC" && role != "SCC" {
             continue;
         }
-        carriers.push(CaCarrier {
-            role,
-            arfcn: opt_u32(&f, 1),
-            bandwidth: opt_u32(&f, 2),
-            band: opt_str(&f, 3).unwrap_or_default(),
-            pcell_state: opt_u32(&f, 4),
-            pci: opt_u32(&f, 5),
-            rsrp: opt_i32(&f, 6),
-            rsrq: opt_i32(&f, 7),
-            rssi: opt_i32(&f, 8),
-            sinr: opt_i32(&f, 9),
-        });
+        let band = opt_str(&f, 3).unwrap_or_default();
+        let is_nr5g_short = band.starts_with("NR5G") && f.len() <= 5;
+
+        if is_nr5g_short {
+            carriers.push(CaCarrier {
+                role,
+                arfcn: opt_u32(&f, 1),
+                bandwidth: opt_u32(&f, 2),
+                band,
+                pcell_state: None,
+                pci: opt_u32(&f, 4),
+                rsrp: None,
+                rsrq: None,
+                rssi: None,
+                sinr: None,
+            });
+        } else {
+            carriers.push(CaCarrier {
+                role,
+                arfcn: opt_u32(&f, 1),
+                bandwidth: opt_u32(&f, 2),
+                band,
+                pcell_state: opt_u32(&f, 4),
+                pci: opt_u32(&f, 5),
+                rsrp: opt_i32(&f, 6),
+                rsrq: opt_i32(&f, 7),
+                rssi: opt_i32(&f, 8),
+                sinr: opt_i32(&f, 9),
+            });
+        }
     }
     carriers
 }
@@ -582,13 +601,20 @@ mod tests {
     fn test_parse_qca_info() {
         let sample = "\
 +QCAINFO: \"PCC\",627264,12,\"NR5G BAND 78\",1,123,-85,-11,-85,25
-+QCAINFO: \"SCC\",1650,100,\"LTE BAND 3\",1,100,-88,-10,-58,15";
++QCAINFO: \"SCC\",1650,100,\"LTE BAND 3\",1,100,-88,-10,-58,15
++QCAINFO: \"PCC\",504990,12,\"NR5G BAND 41\",822";
         let cas = parse_qca_info(sample);
-        assert_eq!(cas.len(), 2);
+        assert_eq!(cas.len(), 3);
         assert_eq!(cas[0].role, "PCC");
         assert_eq!(cas[0].band, "NR5G BAND 78");
+        assert_eq!(cas[0].pci, Some(123));
         assert_eq!(cas[1].role, "SCC");
         assert_eq!(cas[1].band, "LTE BAND 3");
+        assert_eq!(cas[1].pci, Some(100));
+        assert_eq!(cas[2].role, "PCC");
+        assert_eq!(cas[2].band, "NR5G BAND 41");
+        assert_eq!(cas[2].pci, Some(822));
+        assert_eq!(cas[2].pcell_state, None);
     }
 
     #[test]

@@ -143,6 +143,14 @@ enum Commands {
         #[arg(long, default_value = DEFAULT_SOCKET)]
         socket: PathBuf,
     },
+    /// Execute a raw IPC method and return the full JSON envelope (used by rpcd fallback)
+    Rpc {
+        method: String,
+        #[arg(long, default_value = "{}")]
+        params: String,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
 }
 
 fn init_logger(verbose: bool) {
@@ -403,6 +411,37 @@ fn main() {
                 Duration::from_secs(10),
                 false,
             );
+        }
+        Commands::Rpc {
+            method,
+            params,
+            socket,
+        } => {
+            let parsed_params = match serde_json::from_str::<serde_json::Value>(&params) {
+                Ok(v) => v,
+                Err(e) => {
+                    println!(
+                        "{}",
+                        serde_json::to_string(&ipc::Response::err(
+                            Some(1),
+                            "INVALID_JSON",
+                            e.to_string()
+                        ))
+                        .unwrap_or_default()
+                    );
+                    return;
+                }
+            };
+            let req = Request {
+                id: Some(1),
+                method,
+                params: parsed_params,
+            };
+            let resp = match ipc::call_socket(&socket, &req, Duration::from_secs(15)) {
+                Ok(r) => r,
+                Err(e) => ipc::Response::err(Some(1), "IPC_ERROR", e),
+            };
+            println!("{}", serde_json::to_string(&resp).unwrap_or_default());
         }
     }
 }
