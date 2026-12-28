@@ -82,9 +82,18 @@ jobs:
           cp -r "${GITHUB_WORKSPACE}/luci-i18n-rm520n-zh-cn" package/
 
           make defconfig
-          make package/rm520nctl/compile V=s
-          make package/luci-app-rm520n/compile V=s
-          make package/luci-i18n-rm520n-zh-cn/compile V=s
+          # Avoid re-packaging hundreds of unrelated kmods inside the SDK.
+          sed -i 's/^CONFIG_ALL_KMODS=y/# CONFIG_ALL_KMODS is not set/' .config
+          sed -i 's/^CONFIG_ALL_NONSHARED=y/# CONFIG_ALL_NONSHARED is not set/' .config
+          sed -i 's/^CONFIG_PACKAGE_kmod-\(.*\)=m/# CONFIG_PACKAGE_kmod-\1 is not set/' .config
+          echo "CONFIG_PACKAGE_kmod-usb-serial-option=m" >> .config
+          make olddefconfig
+
+          # Single parallel make invocation avoids running package/kernel/linux three times.
+          make -j"$(nproc)" \
+            package/rm520nctl/compile \
+            package/luci-app-rm520n/compile \
+            package/luci-i18n-rm520n-zh-cn/compile
 
           mkdir -p "${GITHUB_WORKSPACE}/dist"
           find bin/packages -type f \( -name "rm520nctl*.apk" -o -name "luci-app-rm520n*.apk" -o -name "luci-i18n-rm520n-zh-cn*.apk" \) -exec cp {} "${GITHUB_WORKSPACE}/dist/" \;
