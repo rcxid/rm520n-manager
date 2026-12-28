@@ -156,10 +156,12 @@ rm520nctl/src/
 ## 6. Rust 依赖与 `musl` 构建策略
 
 ### 核心 Crate（零 C 动态库）
-- `serialport = { version = "4", default-features = false }`（关闭 `libudev`；打开、读写、波特率、超时、DTR/RTS 均走 POSIX `termios`，不受影响）
-- `serde` + `serde_json`（JSON 序列化/反序列化）
-- `clap`（derive 模式，命令行解析）
-- `log`（输出到 stderr，交由 `procd` 接入 `logread`）
+> **依赖版本规范**：`rm520nctl/Cargo.toml` 中的后端直接依赖统一指定具体版本号（`x.y.z`，不带 `=` 前缀），详见 `AGENTS.md`。
+
+- `serialport = { version = "4.10.1", default-features = false }`（关闭 `libudev`；打开、读写、波特率、超时、DTR/RTS 均走 POSIX `termios`，不受影响）
+- `serde = { version = "1.0.230", features = ["derive"] }` + `serde_json = "1.0.157"`（JSON 序列化/反序列化）
+- `clap = { version = "4.6.10", features = ["derive"] }`（derive 模式，命令行解析）
+- `log = "0.4.35"`（输出到 stderr，交由 `procd` 接入 `logread`）
 
 ### Release 编译优化 (`Cargo.toml`)
 ```toml
