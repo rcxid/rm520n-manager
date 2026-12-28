@@ -89,11 +89,9 @@ jobs:
           echo "CONFIG_PACKAGE_kmod-usb-serial-option=m" >> .config
           make defconfig
 
-          # Single parallel make invocation avoids running package/kernel/linux three times.
-          make -j"$(nproc)" \
-            package/rm520nctl/compile \
-            package/luci-app-rm520n/compile \
-            package/luci-i18n-rm520n-zh-cn/compile
+          # Building the top-level i18n package builds luci-app-rm520n and rm520nctl
+          # via DEPENDS in a single pass, avoiding 3x package/kernel/linux runs.
+          make -j"$(nproc)" package/luci-i18n-rm520n-zh-cn/compile
 
           mkdir -p "${GITHUB_WORKSPACE}/dist"
           find bin/packages -type f \( -name "rm520nctl*.apk" -o -name "luci-app-rm520n*.apk" -o -name "luci-i18n-rm520n-zh-cn*.apk" \) -exec cp {} "${GITHUB_WORKSPACE}/dist/" \;
