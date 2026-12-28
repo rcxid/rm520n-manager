@@ -1,0 +1,101 @@
+name: Build and Release OpenWrt Packages
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  OPENWRT_VERSION: 25.12.7
+  SDK_FILE: openwrt-sdk-25.12.7-mediatek-filogic_gcc-14.3.0_musl.Linux-x86_64.tar.zst
+
+jobs:
+  build-and-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Read and verify unified version
+        id: ver
+        run: |
+          VER="$(tr -d '[:space:]' < VERSION)"
+          echo "Unified version: $VER"
+          grep -q "^version = \"$VER\"" rm520nctl/Cargo.toml
+          grep -q "^PKG_VERSION:=$VER" rm520nctl/Makefile
+          grep -q "^PKG_VERSION:=$VER" luci-app-rm520n/Makefile
+          grep -q "^PKG_VERSION:=$VER" luci-i18n-rm520n-zh-cn/Makefile
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
+          echo "tag=v$VER" >> "$GITHUB_OUTPUT"
+
+      - name: Install Rust toolchain and aarch64 musl target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-musl
+
+      - name: Install zig and cargo-zigbuild
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends zstd
+          curl -sSL https://ziglang.org/download/0.14.1/zig-x86_64-linux-0.14.1.tar.xz | tar -xJ -C /tmp
+          echo "/tmp/zig-x86_64-linux-0.14.1" >> "$GITHUB_PATH"
+          cargo install --locked cargo-zigbuild
+
+      - name: Run rm520nctl unit tests
+        run: cargo test --manifest-path rm520nctl/Cargo.toml
+
+      - name: Build rm520nctl static binary (aarch64-unknown-linux-musl)
+        run: |
+          export PATH="/tmp/zig-x86_64-linux-0.14.1:$PATH"
+          cargo zigbuild --release --target aarch64-unknown-linux-musl --manifest-path rm520nctl/Cargo.toml
+          mkdir -p rm520nctl/bin
+          cp rm520nctl/target/aarch64-unknown-linux-musl/release/rm520nctl rm520nctl/bin/rm520nctl
+          file rm520nctl/bin/rm520nctl
+
+      - name: Download OpenWrt 25.12.7 SDK (mediatek/filogic)
+        run: |
+          URL="https://downloads.openwrt.org/releases/${OPENWRT_VERSION}/targets/mediatek/filogic/${SDK_FILE}"
+          echo "Downloading $URL"
+          curl -fSL "$URL" -o "/tmp/${SDK_FILE}"
+          mkdir -p /tmp/openwrt-sdk
+          tar --use-compress-program=zstd -xf "/tmp/${SDK_FILE}" -C /tmp/openwrt-sdk --strip-components=1
+
+      - name: Build OpenWrt .apk packages
+        run: |
+          cd /tmp/openwrt-sdk
+          ./scripts/feeds update luci
+          ./scripts/feeds install luci-base
+
+          cp -r "${GITHUB_WORKSPACE}/rm520nctl" package/
+          cp -r "${GITHUB_WORKSPACE}/luci-app-rm520n" package/
+          cp -r "${GITHUB_WORKSPACE}/luci-i18n-rm520n-zh-cn" package/
+
+          make defconfig
+          make package/rm520nctl/compile V=s
+          make package/luci-app-rm520n/compile V=s
+          make package/luci-i18n-rm520n-zh-cn/compile V=s
+
+          mkdir -p "${GITHUB_WORKSPACE}/dist"
+          find bin/packages -type f \( -name "rm520nctl*.apk" -o -name "luci-app-rm520n*.apk" -o -name "luci-i18n-rm520n-zh-cn*.apk" \) -exec cp {} "${GITHUB_WORKSPACE}/dist/" \;
+          cp "${GITHUB_WORKSPACE}/rm520nctl/bin/rm520nctl" "${GITHUB_WORKSPACE}/dist/rm520nctl-${{ steps.ver.outputs.version }}-aarch64-musl"
+          cd "${GITHUB_WORKSPACE}/dist"
+          sha256sum * > sha256sums.txt
+          ls -lh
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: rm520n-manager ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            dist/*.apk
+            dist/rm520nctl-*-aarch64-musl
+            dist/sha256sums.txt

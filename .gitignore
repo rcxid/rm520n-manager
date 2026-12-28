@@ -3,3 +3,4 @@
 *.apk
 *.ipk
 .DS_Store
+/tmp
