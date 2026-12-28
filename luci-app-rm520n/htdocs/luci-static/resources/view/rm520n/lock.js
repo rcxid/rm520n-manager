@@ -130,7 +130,7 @@ return view.extend({
 				E('h3', {}, _('Band Lock (colon-separated numbers)')),
 				E('table', { 'class': 'table' }, [
 					E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, 'LTE Bands'),
+						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('LTE Bands')),
 						E('td', { 'class': 'td left' }, lteInput),
 						E('td', { 'class': 'td right', 'style': 'width:15%' }, E('button', {
 							'class': 'btn cbi-button-apply',
@@ -143,7 +143,7 @@ return view.extend({
 						}, _('Apply')))
 					]),
 					E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, 'NR5G SA Bands'),
+						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('NR5G SA Bands')),
 						E('td', { 'class': 'td left' }, saInput),
 						E('td', { 'class': 'td right', 'style': 'width:15%' }, E('button', {
 							'class': 'btn cbi-button-apply',
@@ -156,7 +156,7 @@ return view.extend({
 						}, _('Apply')))
 					]),
 					E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, 'NR5G NSA Bands'),
+						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('NR5G NSA Bands')),
 						E('td', { 'class': 'td left' }, nsaInput),
 						E('td', { 'class': 'td right', 'style': 'width:15%' }, E('button', {
 							'class': 'btn cbi-button-apply',

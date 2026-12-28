@@ -1,0 +1,308 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language: zh_Hans\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "5G Modem"
+msgstr "5G 模组"
+
+msgid "ARFCN"
+msgstr "频点 (ARFCN)"
+
+msgid "ARFCN / EARFCN"
+msgstr "频点 (ARFCN / EARFCN)"
+
+msgid "ARFCN / PCI"
+msgstr "频点 / PCI"
+
+msgid "AT Serial Device"
+msgstr "AT 串口设备"
+
+msgid "AT Terminal"
+msgstr "AT 终端"
+
+msgid "All cell locks cleared."
+msgstr "已清除全部小区锁定。"
+
+msgid "Apply"
+msgstr "应用"
+
+msgid "Apply Mode"
+msgstr "应用制式"
+
+msgid "BW"
+msgstr "带宽"
+
+msgid "Band"
+msgstr "频段"
+
+msgid "Band & Cell Lock"
+msgstr "锁频与锁小区"
+
+msgid "Band (5G only)"
+msgstr "频段（仅 5G）"
+
+msgid "Band / BW"
+msgstr "频段 / 带宽"
+
+msgid "Band / PCI / EARFCN"
+msgstr "频段 / PCI / EARFCN"
+
+msgid "Band Lock (colon-separated numbers)"
+msgstr "频段锁定（冒号分隔数字）"
+
+msgid "Baudrate"
+msgstr "波特率"
+
+msgid "Carrier Aggregation"
+msgstr "载波聚合 (CA)"
+
+msgid "Cell ID / TAC"
+msgstr "小区 ID / TAC"
+
+msgid "Cell Lock"
+msgstr "锁小区"
+
+msgid "Cell Lock Auto-Rollback (seconds)"
+msgstr "锁小区自动回滚超时（秒）"
+
+msgid "Cell lock activates an automatic rollback timer. Remember to click \"Confirm Lock\" once connectivity is verified."
+msgstr "锁小区会启动自动回滚倒计时。确认网络正常后，请务必点击“确认锁定”。"
+
+msgid "Cell lock applied. Guard timer started — confirm lock once stable."
+msgstr "锁小区指令已下发，回滚倒计时已启动——稳定后请确认锁定。"
+
+msgid "Cell lock confirmed; auto-rollback cancelled."
+msgstr "已确认锁定，自动回滚倒计时已取消。"
+
+msgid "Cell lock guard active for %s. Auto-unlock in %s s."
+msgstr "锁小区护栏生效中（%s），%s 秒后将自动解锁回滚。"
+
+msgid "Clear"
+msgstr "清空"
+
+msgid "Click \"Scan Neighbors\" to load nearby cells."
+msgstr "点击“扫描邻区”获取周围基站小区。"
+
+msgid "Configure the rm520nctl background daemon. Changes reload automatically on Save & Apply."
+msgstr "配置 rm520nctl 后台守护进程，保存并应用后自动重载生效。"
+
+msgid "Confirm Lock"
+msgstr "确认锁定"
+
+msgid "Connected"
+msgstr "已连接"
+
+msgid "Daemon Configuration"
+msgstr "守护进程配置"
+
+msgid "Daemon Connection"
+msgstr "守护进程连接"
+
+msgid "Data Interface"
+msgstr "数据面接口"
+
+msgid "Disconnected"
+msgstr "未连接"
+
+msgid "Enable Daemon"
+msgstr "启用守护进程"
+
+msgid "Enable Network Watchdog"
+msgstr "启用网络保活看门狗"
+
+msgid "Firmware"
+msgstr "固件版本"
+
+msgid "IMEI"
+msgstr "IMEI"
+
+msgid "IPC Socket Path"
+msgstr "IPC Socket 路径"
+
+msgid "LTE Anchor Band / PCI / EARFCN"
+msgstr "LTE 锚点频段 / PCI / EARFCN"
+
+msgid "LTE Bands"
+msgstr "LTE 频段"
+
+msgid "LTE RSRP / RSRQ / SINR"
+msgstr "LTE RSRP / RSRQ / SINR"
+
+msgid "LTE bands updated."
+msgstr "LTE 频段已更新。"
+
+msgid "Last Updated"
+msgstr "更新时间"
+
+msgid "Lock Cell"
+msgstr "锁定小区"
+
+msgid "Manufacturer / Model"
+msgstr "厂商 / 型号"
+
+msgid "Mode preference updated to %s."
+msgstr "网络制式偏好已更新为 %s。"
+
+msgid "Modem & SIM"
+msgstr "模组与 SIM"
+
+msgid "Modem Maintenance"
+msgstr "模组运维"
+
+msgid "Modem reboot command sent."
+msgstr "模组软重启指令已发送。"
+
+msgid "NR Band / PCI / ARFCN"
+msgstr "NR 频段 / PCI / ARFCN"
+
+msgid "NR RSRP / RSRQ / SINR"
+msgstr "NR RSRP / RSRQ / SINR"
+
+msgid "NR5G NSA Bands"
+msgstr "NR5G NSA 频段"
+
+msgid "NR5G NSA bands updated."
+msgstr "NR5G NSA 频段已更新。"
+
+msgid "NR5G SA Bands"
+msgstr "NR5G SA 频段"
+
+msgid "NR5G SA bands updated."
+msgstr "NR5G SA 频段已更新。"
+
+msgid "Neighbor Cell Scan"
+msgstr "邻区扫描"
+
+msgid "Network Mode Preference"
+msgstr "网络制式偏好"
+
+msgid "No carrier aggregation data."
+msgstr "暂无载波聚合数据。"
+
+msgid "No neighbor cells reported."
+msgstr "未扫描到邻区信息。"
+
+msgid "No serving cell data."
+msgstr "暂无服务小区数据。"
+
+msgid "No temperature readings."
+msgstr "暂无温度数据。"
+
+msgid "Operation failed."
+msgstr "操作失败。"
+
+msgid "Operator"
+msgstr "运营商"
+
+msgid "Overview"
+msgstr "总览"
+
+msgid "PCI"
+msgstr "PCI"
+
+msgid "PLMN"
+msgstr "PLMN"
+
+msgid "Poll Interval (seconds)"
+msgstr "轮询间隔（秒）"
+
+msgid "RAT"
+msgstr "网络制式"
+
+msgid "RM520N-GL 5G Modem Overview"
+msgstr "RM520N-GL 5G 模组总览"
+
+msgid "RM520N-GL Settings"
+msgstr "RM520N-GL 设置"
+
+msgid "RSRP"
+msgstr "RSRP"
+
+msgid "RSRP / RSRQ / RSSI / SINR"
+msgstr "RSRP / RSRQ / RSSI / SINR"
+
+msgid "RSRP / RSRQ / SINR"
+msgstr "RSRP / RSRQ / SINR"
+
+msgid "RSRP / SINR"
+msgstr "RSRP / SINR"
+
+msgid "RSRQ"
+msgstr "RSRQ"
+
+msgid "Real-time status from the rm520nctl daemon (auto-refreshes every 5s)."
+msgstr "来自 rm520nctl 守护进程的实时状态（每 5 秒自动刷新）。"
+
+msgid "Reboot (AT+CFUN=1,1)"
+msgstr "软重启 (AT+CFUN=1,1)"
+
+msgid "Reboot failed."
+msgstr "重启失败。"
+
+msgid "Refresh Now"
+msgstr "立即刷新"
+
+msgid "Role"
+msgstr "角色"
+
+msgid "SCS (5G only, kHz)"
+msgstr "子载波间隔 SCS（仅 5G，kHz）"
+
+msgid "SIM / IMSI / ICCID"
+msgstr "SIM / IMSI / ICCID"
+
+msgid "SINR"
+msgstr "SINR"
+
+msgid "Scan Neighbors"
+msgstr "扫描邻区"
+
+msgid "Scan failed."
+msgstr "扫描失败。"
+
+msgid "Searching"
+msgstr "搜网中"
+
+msgid "Send"
+msgstr "发送"
+
+msgid "Send raw AT commands through the rm520nctl daemon serial queue (safe alongside polling)."
+msgstr "通过 rm520nctl 守护进程串口队列发送原始 AT 指令（与状态轮询互斥，不会抢串口）。"
+
+msgid "Serving Cell"
+msgstr "服务小区"
+
+msgid "Settings"
+msgstr "设置"
+
+msgid "Soft Reboot Modem"
+msgstr "软重启模组"
+
+msgid "Soft-reboot the RM520N-GL modem? Connectivity will drop briefly."
+msgstr "确认软重启 RM520N-GL 模组吗？网络会短暂中断。"
+
+msgid "State"
+msgstr "状态"
+
+msgid "Temperatures"
+msgstr "温度监控"
+
+msgid "USB Mode"
+msgstr "USB 模式"
+
+msgid "Unable to reach rm520nctl daemon."
+msgstr "无法连接到 rm520nctl 守护进程。"
+
+msgid "Unlock All"
+msgstr "全部解锁"
+
+msgid "Unlock Now"
+msgstr "立即解锁"
+
+msgid "Use"
+msgstr "填入"
+
+msgid "Watchdog Target IP"
+msgstr "看门狗探测 IP"
