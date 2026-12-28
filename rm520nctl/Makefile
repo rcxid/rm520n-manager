@@ -13,7 +13,7 @@ define Package/rm520nctl
   SECTION:=net
   CATEGORY:=Network
   TITLE:=Dedicated Quectel RM520N-GL 5G modem manager daemon and CLI
-  DEPENDS:=@(aarch64||TARGET_mediatek_filogic) +kmod-usb-serial-option +rpcd-mod-ucode
+  DEPENDS:=@(aarch64||TARGET_mediatek_filogic) +kmod-usb-serial-option +rpcd-mod-ucode +ucode-mod-fs +ucode-mod-uci
 endef
 
 define Package/rm520nctl/description
