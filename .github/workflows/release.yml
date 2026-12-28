@@ -97,6 +97,7 @@ jobs:
           find bin/packages -type f \( -name "rm520nctl*.apk" -o -name "luci-app-rm520n*.apk" -o -name "luci-i18n-rm520n-zh-cn*.apk" \) -exec cp {} "${GITHUB_WORKSPACE}/dist/" \;
           cp "${GITHUB_WORKSPACE}/rm520nctl/bin/rm520nctl" "${GITHUB_WORKSPACE}/dist/rm520nctl-${{ steps.ver.outputs.version }}-aarch64-musl"
           cd "${GITHUB_WORKSPACE}/dist"
+          /tmp/openwrt-sdk/staging_dir/host/bin/apk mkndx --allow-untrusted --output packages.adb *.apk
           sha256sum * > sha256sums.txt
           ls -lh
 
@@ -106,9 +107,49 @@ jobs:
           TAG: ${{ steps.ver.outputs.tag }}
         run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/*.apk dist/rm520nctl-*-aarch64-musl dist/sha256sums.txt --clobber
+            gh release upload "$TAG" dist/*.apk dist/packages.adb dist/rm520nctl-*-aarch64-musl dist/sha256sums.txt --clobber
           else
-            gh release create "$TAG" dist/*.apk dist/rm520nctl-*-aarch64-musl dist/sha256sums.txt \
+            gh release create "$TAG" dist/*.apk dist/packages.adb dist/rm520nctl-*-aarch64-musl dist/sha256sums.txt \
               --title "rm520n-manager $TAG" \
               --generate-notes
           fi
+
+      - name: Publish private apk repo to gh-pages
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VER: ${{ steps.ver.outputs.version }}
+          REPO_PATH: openwrt/25.12/aarch64_cortex-a53
+        run: |
+          SITE="/tmp/gh-pages"
+          rm -rf "$SITE"
+          mkdir -p "$SITE/$REPO_PATH"
+          cp "${GITHUB_WORKSPACE}"/dist/*.apk "$SITE/$REPO_PATH/"
+          cp "${GITHUB_WORKSPACE}/dist/packages.adb" "$SITE/$REPO_PATH/"
+          cp "${GITHUB_WORKSPACE}/dist/sha256sums.txt" "$SITE/$REPO_PATH/"
+
+          FEED_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/${REPO_PATH}/packages.adb"
+          cat > "$SITE/index.html" <<EOF
+          <!DOCTYPE html>
+          <html lang="zh-CN">
+          <head><meta charset="utf-8"><title>rm520n-manager apk repo</title></head>
+          <body style="font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.6">
+            <h1>rm520n-manager OpenWrt 25.12 私有 apk 源</h1>
+            <p>当前版本：<strong>v${VER}</strong></p>
+            <h2>添加源</h2>
+            <pre>echo "${FEED_URL}" &gt; /etc/apk/repositories.d/rm520n-manager.list</pre>
+            <h2>安装</h2>
+            <pre>apk update &amp;&amp; apk add --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn</pre>
+            <h2>升级</h2>
+            <pre>apk update &amp;&amp; apk upgrade --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn</pre>
+            <p><a href="./${REPO_PATH}/sha256sums.txt">sha256sums.txt</a></p>
+          </body>
+          </html>
+          EOF
+
+          cd "$SITE"
+          git init -b gh-pages
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add .
+          git commit -m "chore(repo): publish apk feed v${VER}"
+          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
