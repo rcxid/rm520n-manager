@@ -114,9 +114,9 @@ apk update
 ---
 
 ## 5. GitHub 仓库一次性设置
-1. Workflow 首次推完 `gh-pages` 分支后，打开仓库：
-   **Settings → Pages → Build and deployment → Source: `Deploy from a branch` → Branch: `gh-pages` / `/ (root)` → Save**。
-2. 等待 1 分钟即可通过 `https://rcxid.github.io/rm520n-manager/` 访问。
+1. 打开仓库：
+   **Settings → Pages → Build and deployment → Source: `GitHub Actions`**（不再需要 `gh-pages` 分支）。
+2. Workflow 运行完 `pages` job 后，即可通过 `https://rcxid.github.io/rm520n-manager/` 访问。
 
 ---
 

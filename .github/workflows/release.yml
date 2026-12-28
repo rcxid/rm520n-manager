@@ -18,6 +18,8 @@ env:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
@@ -114,13 +116,12 @@ jobs:
               --generate-notes
           fi
 
-      - name: Publish private apk repo to gh-pages
+      - name: Prepare private apk repo site
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VER: ${{ steps.ver.outputs.version }}
           REPO_PATH: openwrt/25.12/aarch64_cortex-a53
         run: |
-          SITE="/tmp/gh-pages"
+          SITE="/tmp/site"
           rm -rf "$SITE"
           mkdir -p "$SITE/$REPO_PATH"
           cp "${GITHUB_WORKSPACE}"/dist/*.apk "$SITE/$REPO_PATH/"
@@ -134,10 +135,31 @@ jobs:
               -e "s|{{REPO_PATH}}|${REPO_PATH}|g" \
               "${GITHUB_WORKSPACE}/repo/index.html" > "$SITE/index.html"
 
-          cd "$SITE"
-          git init -b gh-pages
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add .
-          git commit -m "chore(repo): publish apk feed v${VER}"
-          git push --force "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" gh-pages
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: /tmp/site
+
+  pages:
+    needs: build-and-release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: rm520n-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Check main is still current
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+      - name: Deploy private apk repository
+        uses: actions/deploy-pages@v5
+        id: deployment
