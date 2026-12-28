@@ -70,8 +70,6 @@ jobs:
       - name: Build OpenWrt .apk packages
         run: |
           cd /tmp/openwrt-sdk
-          ./scripts/feeds update luci
-          ./scripts/feeds install luci-base
 
           cp -r "${GITHUB_WORKSPACE}/rm520nctl" package/
           cp -r "${GITHUB_WORKSPACE}/luci-app-rm520n" package/
