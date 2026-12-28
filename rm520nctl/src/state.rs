@@ -146,7 +146,6 @@ pub struct LockGuardState {
     pub target_rat: Option<String>,
 }
 
-#[allow(dead_code)]
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Snapshot {
     pub connected: bool,
@@ -159,5 +158,7 @@ pub struct Snapshot {
     pub ca_carriers: Vec<CaCarrier>,
     pub temperatures: Vec<TempReading>,
     pub usbnet: Option<u32>,
+    /// `0` = USB, `1` = PCIe (e.g. C8-668GL routes PCIe to `eth1`)
+    pub data_interface: Option<u32>,
     pub lock_guard: LockGuardState,
 }

@@ -113,16 +113,18 @@ pub fn parse_cops(body: &str) -> Option<OperatorInfo> {
 
 /// Parse `AT+QTEMP`.
 /// Example: `+QTEMP:"mdm-q6-usr","42"`
+/// Filters out inactive/disconnected RM520N-GL sensors reporting `-273` or `0`.
 pub fn parse_qtemp(body: &str) -> Vec<TempReading> {
     let mut readings = Vec::new();
     for line in body.lines() {
         if let Some(payload) = strip_prefix_payload(line, "+QTEMP:") {
             let f = split_csv(payload);
             if let Some(sensor) = opt_str(&f, 0) {
-                readings.push(TempReading {
-                    sensor,
-                    celsius: opt_i32(&f, 1),
-                });
+                let celsius = opt_i32(&f, 1);
+                if matches!(celsius, Some(-273) | Some(0)) {
+                    continue;
+                }
+                readings.push(TempReading { sensor, celsius });
             }
         }
     }
@@ -369,6 +371,20 @@ pub fn parse_usbnet(body: &str) -> Option<u32> {
     None
 }
 
+/// Parse `AT+QCFG="data_interface"`.
+/// Example: `+QCFG: "data_interface",1,0` (`0` = USB, `1` = PCIe)
+pub fn parse_data_interface(body: &str) -> Option<u32> {
+    for line in body.lines() {
+        if let Some(payload) = strip_prefix_payload(line, "+QCFG:") {
+            let f = split_csv(payload);
+            if f.first().map(String::as_str) == Some("data_interface") {
+                return opt_u32(&f, 1);
+            }
+        }
+    }
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,15 +414,62 @@ mod tests {
     #[test]
     fn test_parse_qtemp() {
         let sample = "\
-+QTEMP:\"modem-ambient-usr\",\"39\"
-+QTEMP:\"mdm-q6-usr\",\"44\"
-+QTEMP:\"modem-mmw0-usr\",\"-273\"";
++QTEMP:\"modem-lte-sub6-pa1\",\"47\"
++QTEMP:\"modem-sdr0-pa0\",\"0\"
++QTEMP:\"modem-mmw0\",\"-273\"
++QTEMP:\"mdmq6-0-usr\",\"47\"
++QTEMP:\"modem-ambient-usr\",\"49\"";
         let temps = parse_qtemp(sample);
         assert_eq!(temps.len(), 3);
-        assert_eq!(temps[0].sensor, "modem-ambient-usr");
-        assert_eq!(temps[0].celsius, Some(39));
-        assert_eq!(temps[1].celsius, Some(44));
-        assert_eq!(temps[2].celsius, Some(-273));
+        assert_eq!(temps[0].sensor, "modem-lte-sub6-pa1");
+        assert_eq!(temps[0].celsius, Some(47));
+        assert_eq!(temps[1].sensor, "mdmq6-0-usr");
+        assert_eq!(temps[1].celsius, Some(47));
+        assert_eq!(temps[2].sensor, "modem-ambient-usr");
+        assert_eq!(temps[2].celsius, Some(49));
+    }
+
+    #[test]
+    fn test_parse_cops_unregistered() {
+        let op = parse_cops("+COPS: 0").unwrap();
+        assert_eq!(op.mode, Some(0));
+        assert_eq!(op.name, None);
+        assert_eq!(op.act, None);
+    }
+
+    #[test]
+    fn test_parse_real_c8_668gl_samples() {
+        let ati = "Quectel\nRM520N-GL\nRevision: RM520NGLAAR03A04M4G";
+        let info = parse_ati(ati);
+        assert_eq!(info.revision.as_deref(), Some("RM520NGLAAR03A04M4G"));
+
+        let serving = "+QENG: \"servingcell\",\"LIMSRV\",\"NR5G-SA\",\"TDD\",460,00,B0064406F,822,120012,504990,41,12,-60,-10,30,1,59";
+        match parse_serving_cell(serving).unwrap() {
+            ServingCell::Nr5gSa {
+                state,
+                cell_id,
+                pci,
+                arfcn,
+                band,
+                rsrp,
+                rsrq,
+                sinr,
+                ..
+            } => {
+                assert_eq!(state, "LIMSRV");
+                assert_eq!(cell_id.as_deref(), Some("B0064406F"));
+                assert_eq!(pci, Some(822));
+                assert_eq!(arfcn, Some(504990));
+                assert_eq!(band, Some(41));
+                assert_eq!(rsrp, Some(-60));
+                assert_eq!(rsrq, Some(-10));
+                assert_eq!(sinr, Some(30));
+            }
+            other => panic!("expected Nr5gSa, got {other:?}"),
+        }
+
+        assert_eq!(parse_data_interface("+QCFG: \"data_interface\",1,0"), Some(1));
+        assert_eq!(parse_usbnet("+QCFG: \"usbnet\",0"), Some(0));
     }
 
     #[test]

@@ -1,0 +1,270 @@
+use crate::commands;
+use crate::serial::{SerialError, SerialHandle};
+use crate::state::Snapshot;
+use log::{info, warn};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
+use std::sync::{Arc, RwLock};
+use std::thread;
+use std::time::Duration;
+
+pub type SharedState = Arc<RwLock<Snapshot>>;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Request {
+    #[serde(default)]
+    pub id: Option<u64>,
+    pub method: String,
+    #[serde(default)]
+    pub params: Value,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ErrorBody {
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Response {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<u64>,
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data: Option<Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub error: Option<ErrorBody>,
+}
+
+impl Response {
+    pub fn ok(id: Option<u64>, data: Value) -> Self {
+        Self {
+            id,
+            ok: true,
+            data: Some(data),
+            error: None,
+        }
+    }
+
+    pub fn err(id: Option<u64>, code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            id,
+            ok: false,
+            data: None,
+            error: Some(ErrorBody {
+                code: code.into(),
+                message: message.into(),
+            }),
+        }
+    }
+}
+
+fn error_code(err: &SerialError) -> &'static str {
+    match err {
+        SerialError::NotConnected(_) => "NOT_CONNECTED",
+        SerialError::Io(_) => "IO_ERROR",
+        SerialError::Timeout(_) => "TIMEOUT",
+        SerialError::ModemError(_) => "MODEM_ERROR",
+        SerialError::WorkerStopped => "WORKER_STOPPED",
+    }
+}
+
+pub fn handle_request(req: Request, state: &SharedState, serial: &SerialHandle) -> Response {
+    match req.method.as_str() {
+        "status" => {
+            let snap = state.read().unwrap().clone();
+            match serde_json::to_value(snap) {
+                Ok(v) => Response::ok(req.id, v),
+                Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
+            }
+        }
+        "refresh" => {
+            let prev = state.read().unwrap().clone();
+            let next = commands::collect_snapshot(serial, &prev);
+            *state.write().unwrap() = next.clone();
+            match serde_json::to_value(next) {
+                Ok(v) => Response::ok(req.id, v),
+                Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
+            }
+        }
+        "neighbors" => match commands::query_neighbors(serial) {
+            Ok(cells) => match serde_json::to_value(cells) {
+                Ok(v) => Response::ok(req.id, v),
+                Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
+            },
+            Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+        },
+        "at" => {
+            let cmd = req
+                .params
+                .get("cmd")
+                .and_then(Value::as_str)
+                .map(str::trim)
+                .unwrap_or("");
+            if cmd.is_empty() {
+                return Response::err(req.id, "INVALID_PARAMS", "missing params.cmd");
+            }
+            let timeout_ms = req
+                .params
+                .get("timeout_ms")
+                .and_then(Value::as_u64)
+                .unwrap_or(2000)
+                .clamp(100, 30_000);
+            match serial.send_at(cmd, Duration::from_millis(timeout_ms)) {
+                Ok(body) => Response::ok(req.id, serde_json::json!({ "response": body })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        other => Response::err(req.id, "UNKNOWN_METHOD", format!("unknown method: {other}")),
+    }
+}
+
+fn handle_client(stream: UnixStream, state: SharedState, serial: SerialHandle) {
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+
+    let mut writer = match stream.try_clone() {
+        Ok(s) => s,
+        Err(e) => {
+            warn!("failed to clone unix stream: {e}");
+            return;
+        }
+    };
+    let reader = BufReader::new(stream);
+
+    for line in reader.lines() {
+        let line = match line {
+            Ok(l) => l,
+            Err(_) => break,
+        };
+        let trimmed = line.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+
+        let resp = match serde_json::from_str::<Request>(trimmed) {
+            Ok(req) => handle_request(req, &state, &serial),
+            Err(e) => Response::err(None, "INVALID_JSON", e.to_string()),
+        };
+
+        let Ok(mut payload) = serde_json::to_vec(&resp) else {
+            break;
+        };
+        payload.push(b'\n');
+        if writer.write_all(&payload).is_err() || writer.flush().is_err() {
+            break;
+        }
+    }
+}
+
+pub fn serve_forever(
+    socket_path: &Path,
+    state: SharedState,
+    serial: SerialHandle,
+) -> std::io::Result<()> {
+    if let Some(parent) = socket_path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if socket_path.exists() {
+        let _ = fs::remove_file(socket_path);
+    }
+
+    let listener = UnixListener::bind(socket_path)?;
+    info!("IPC socket listening on {}", socket_path.display());
+
+    for incoming in listener.incoming() {
+        match incoming {
+            Ok(stream) => {
+                let st = Arc::clone(&state);
+                let ser = serial.clone();
+                thread::spawn(move || handle_client(stream, st, ser));
+            }
+            Err(e) => {
+                warn!("unix socket accept error: {e}");
+            }
+        }
+    }
+
+    Ok(())
+}
+
+pub fn call_socket(socket_path: &Path, req: &Request, timeout: Duration) -> Result<Response, String> {
+    let mut stream = UnixStream::connect(socket_path)
+        .map_err(|e| format!("failed to connect {}: {e}", socket_path.display()))?;
+    stream
+        .set_read_timeout(Some(timeout))
+        .map_err(|e| e.to_string())?;
+    stream
+        .set_write_timeout(Some(timeout))
+        .map_err(|e| e.to_string())?;
+
+    let mut payload = serde_json::to_vec(req).map_err(|e| e.to_string())?;
+    payload.push(b'\n');
+    stream.write_all(&payload).map_err(|e| e.to_string())?;
+    stream.flush().map_err(|e| e.to_string())?;
+
+    let mut reader = BufReader::new(stream);
+    let mut line = String::new();
+    let n = reader.read_line(&mut line).map_err(|e| e.to_string())?;
+    if n == 0 {
+        return Err("daemon closed socket without response".to_string());
+    }
+    serde_json::from_str::<Response>(&line).map_err(|e| format!("invalid daemon JSON: {e}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::serial::SerialWorker;
+
+    #[test]
+    fn test_handle_status_and_unknown_method() {
+        let state = Arc::new(RwLock::new(Snapshot::default()));
+        let worker = SerialWorker::spawn("/dev/nonexistent-rm520n-test".to_string(), 115_200);
+        let handle = worker.handle();
+
+        let status_resp = handle_request(
+            Request {
+                id: Some(1),
+                method: "status".to_string(),
+                params: Value::Null,
+            },
+            &state,
+            &handle,
+        );
+        assert!(status_resp.ok);
+        assert_eq!(status_resp.id, Some(1));
+        assert!(status_resp.data.is_some());
+
+        let bad_resp = handle_request(
+            Request {
+                id: Some(2),
+                method: "nope".to_string(),
+                params: Value::Null,
+            },
+            &state,
+            &handle,
+        );
+        assert!(!bad_resp.ok);
+        assert_eq!(bad_resp.error.unwrap().code, "UNKNOWN_METHOD");
+
+        let bad_at = handle_request(
+            Request {
+                id: Some(3),
+                method: "at".to_string(),
+                params: serde_json::json!({}),
+            },
+            &state,
+            &handle,
+        );
+        assert!(!bad_at.ok);
+        assert_eq!(bad_at.error.unwrap().code, "INVALID_PARAMS");
+
+        drop(handle);
+        worker.join();
+    }
+}
