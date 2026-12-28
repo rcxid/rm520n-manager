@@ -94,12 +94,14 @@ jobs:
           ls -lh
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.ver.outputs.tag }}
-          name: rm520n-manager ${{ steps.ver.outputs.tag }}
-          generate_release_notes: true
-          files: |
-            dist/*.apk
-            dist/rm520nctl-*-aarch64-musl
-            dist/sha256sums.txt
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/*.apk dist/rm520nctl-*-aarch64-musl dist/sha256sums.txt --clobber
+          else
+            gh release create "$TAG" dist/*.apk dist/rm520nctl-*-aarch64-musl dist/sha256sums.txt \
+              --title "rm520n-manager $TAG" \
+              --generate-notes
+          fi
