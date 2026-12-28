@@ -128,23 +128,11 @@ jobs:
           cp "${GITHUB_WORKSPACE}/dist/sha256sums.txt" "$SITE/$REPO_PATH/"
 
           FEED_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/${REPO_PATH}/packages.adb"
-          cat > "$SITE/index.html" <<EOF
-          <!DOCTYPE html>
-          <html lang="zh-CN">
-          <head><meta charset="utf-8"><title>rm520n-manager apk repo</title></head>
-          <body style="font-family:system-ui,sans-serif;max-width:760px;margin:40px auto;padding:0 16px;line-height:1.6">
-            <h1>rm520n-manager OpenWrt 25.12 私有 apk 源</h1>
-            <p>当前版本：<strong>v${VER}</strong></p>
-            <h2>添加源</h2>
-            <pre>echo "${FEED_URL}" &gt; /etc/apk/repositories.d/rm520n-manager.list</pre>
-            <h2>安装</h2>
-            <pre>apk update &amp;&amp; apk add --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn</pre>
-            <h2>升级</h2>
-            <pre>apk update &amp;&amp; apk upgrade --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn</pre>
-            <p><a href="./${REPO_PATH}/sha256sums.txt">sha256sums.txt</a></p>
-          </body>
-          </html>
-          EOF
+          printf '%s\n' "$FEED_URL" > "$SITE/rm520n-manager.list"
+          sed -e "s|{{VER}}|${VER}|g" \
+              -e "s|{{REPO}}|${GITHUB_REPOSITORY}|g" \
+              -e "s|{{REPO_PATH}}|${REPO_PATH}|g" \
+              "${GITHUB_WORKSPACE}/repo/index.html" > "$SITE/index.html"
 
           cd "$SITE"
           git init -b gh-pages
