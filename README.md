@@ -55,3 +55,4 @@ apk update && apk upgrade rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
 
 - [架构与技术设计文档](docs/design.md)
 - [OpenWrt 25.12 私有 `apk` 软件源设计](docs/private-apk-repo.md)
+- [v2.0 开发计划](docs/roadmap-v2.0.md)
