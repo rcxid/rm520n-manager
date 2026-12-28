@@ -4,6 +4,7 @@ mod ipc;
 mod parser;
 mod serial;
 mod state;
+mod watchdog;
 
 use clap::{Parser, Subcommand};
 use config::{
@@ -14,10 +15,11 @@ use ipc::{Request, SharedState};
 use log::{LevelFilter, Log, Metadata, Record};
 use serial::SerialWorker;
 use state::Snapshot;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
+use watchdog::LockGuard;
 
 struct StderrLogger;
 
@@ -98,6 +100,49 @@ enum Commands {
         #[arg(long, default_value = DEFAULT_SOCKET)]
         socket: PathBuf,
     },
+    /// Query current network mode and band lock configuration
+    Bands {
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+    /// Set network mode preference (AUTO, LTE, NR5G, LTE:NR5G)
+    SetMode {
+        mode: String,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+    /// Lock a 4G or 5G cell (starts auto-rollback guard until confirm-lock)
+    LockCell {
+        #[arg(long)]
+        rat: String,
+        #[arg(long)]
+        pci: u32,
+        #[arg(long)]
+        arfcn: u32,
+        #[arg(long)]
+        scs: Option<u32>,
+        #[arg(long)]
+        band: Option<u32>,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+    /// Confirm an active cell lock and cancel auto-rollback
+    ConfirmLock {
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+    /// Unlock cells (4g, 5g, or all)
+    UnlockCell {
+        #[arg(long, default_value = "all")]
+        rat: String,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+    /// Soft-reboot the RM520N-GL modem (AT+CFUN=1,1)
+    Reboot {
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
 }
 
 fn init_logger(verbose: bool) {
@@ -110,34 +155,89 @@ fn init_logger(verbose: bool) {
     log::set_max_level(level);
 }
 
+fn call_and_print(
+    socket: &Path,
+    method: &str,
+    params: serde_json::Value,
+    timeout: Duration,
+    compact: bool,
+) {
+    let req = Request {
+        id: Some(1),
+        method: method.to_string(),
+        params,
+    };
+    match ipc::call_socket(socket, &req, timeout) {
+        Ok(resp) if resp.ok => {
+            let data = resp.data.unwrap_or(serde_json::Value::Null);
+            let text = if compact {
+                serde_json::to_string(&data)
+            } else {
+                serde_json::to_string_pretty(&data)
+            };
+            match text {
+                Ok(s) => println!("{s}"),
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    std::process::exit(1);
+                }
+            }
+        }
+        Ok(resp) => {
+            let msg = resp
+                .error
+                .map(|e| format!("{}: {}", e.code, e.message))
+                .unwrap_or_else(|| "unknown error".to_string());
+            eprintln!("error: {msg}");
+            std::process::exit(1);
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn run_daemon(cfg: Config) {
     log::info!(
-        "starting rm520nctl daemon (device={}, baudrate={}, socket={}, poll={}s)",
+        "starting rm520nctl daemon (device={}, baudrate={}, socket={}, poll={}s, rollback={}s)",
         cfg.device.display(),
         cfg.baudrate,
         cfg.socket.display(),
-        cfg.poll_interval.as_secs()
+        cfg.poll_interval.as_secs(),
+        cfg.lock_rollback_timeout.as_secs()
     );
 
     let worker = SerialWorker::spawn(cfg.device.to_string_lossy().into_owned(), cfg.baudrate);
     let serial = worker.handle();
     let state: SharedState = Arc::new(RwLock::new(Snapshot::default()));
+    let guard = Arc::new(LockGuard::new());
 
-    // Background polling thread keeps cached status snapshot fresh.
+    // Background polling thread keeps cached status snapshot fresh and enforces lock rollback.
     let poll_state = Arc::clone(&state);
     let poll_serial = serial.clone();
+    let poll_guard = Arc::clone(&guard);
     let poll_interval = cfg.poll_interval.max(Duration::from_secs(1));
     thread::Builder::new()
         .name("rm520n-poller".to_string())
         .spawn(move || loop {
+            if let Some(rat) = poll_guard.take_if_expired() {
+                log::warn!("cell-lock guard expired for {rat}; auto-unlocking all cells");
+                if let Err(e) = commands::unlock_cell(&poll_serial, "all") {
+                    log::error!("auto-unlock failed: {e}");
+                }
+            }
+
             let prev = poll_state.read().unwrap().clone();
-            let next = commands::collect_snapshot(&poll_serial, &prev);
+            let mut next = commands::collect_snapshot(&poll_serial, &prev);
+            next.lock_guard = poll_guard.snapshot();
             *poll_state.write().unwrap() = next;
             thread::sleep(poll_interval);
         })
         .expect("failed to spawn poller thread");
 
-    if let Err(e) = ipc::serve_forever(&cfg.socket, state, serial) {
+    if let Err(e) = ipc::serve_forever(&cfg.socket, state, serial, guard, cfg.lock_rollback_timeout)
+    {
         log::error!("IPC server failed: {e}");
         std::process::exit(1);
     }
@@ -228,73 +328,81 @@ fn main() {
             json,
         } => {
             let method = if refresh { "refresh" } else { "status" };
-            let req = Request {
-                id: Some(1),
-                method: method.to_string(),
-                params: serde_json::Value::Null,
-            };
             let timeout = if refresh {
                 Duration::from_secs(15)
             } else {
                 Duration::from_secs(5)
             };
-            match ipc::call_socket(&socket, &req, timeout) {
-                Ok(resp) if resp.ok => {
-                    let data = resp.data.unwrap_or(serde_json::Value::Null);
-                    let text = if json {
-                        serde_json::to_string(&data)
-                    } else {
-                        serde_json::to_string_pretty(&data)
-                    };
-                    match text {
-                        Ok(s) => println!("{s}"),
-                        Err(e) => {
-                            eprintln!("error: {e}");
-                            std::process::exit(1);
-                        }
-                    }
-                }
-                Ok(resp) => {
-                    let msg = resp
-                        .error
-                        .map(|e| format!("{}: {}", e.code, e.message))
-                        .unwrap_or_else(|| "unknown error".to_string());
-                    eprintln!("error: {msg}");
-                    std::process::exit(1);
-                }
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    std::process::exit(1);
-                }
-            }
+            call_and_print(&socket, method, serde_json::Value::Null, timeout, json);
         }
         Commands::Neighbors { socket } => {
-            let req = Request {
-                id: Some(1),
-                method: "neighbors".to_string(),
-                params: serde_json::Value::Null,
+            call_and_print(
+                &socket,
+                "neighbors",
+                serde_json::Value::Null,
+                Duration::from_secs(10),
+                false,
+            );
+        }
+        Commands::Bands { socket } => {
+            call_and_print(
+                &socket,
+                "get_band_config",
+                serde_json::Value::Null,
+                Duration::from_secs(10),
+                false,
+            );
+        }
+        Commands::SetMode { mode, socket } => {
+            call_and_print(
+                &socket,
+                "set_mode",
+                serde_json::json!({ "mode": mode }),
+                Duration::from_secs(10),
+                false,
+            );
+        }
+        Commands::LockCell {
+            rat,
+            pci,
+            arfcn,
+            scs,
+            band,
+            socket,
+        } => {
+            let params = if rat.eq_ignore_ascii_case("4g") {
+                serde_json::json!({ "rat": "4g", "earfcn": arfcn, "pci": pci })
+            } else {
+                serde_json::json!({ "rat": "5g", "pci": pci, "arfcn": arfcn, "scs": scs, "band": band })
             };
-            match ipc::call_socket(&socket, &req, Duration::from_secs(10)) {
-                Ok(resp) if resp.ok => {
-                    let data = resp.data.unwrap_or(serde_json::Value::Null);
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&data).unwrap_or_default()
-                    );
-                }
-                Ok(resp) => {
-                    let msg = resp
-                        .error
-                        .map(|e| format!("{}: {}", e.code, e.message))
-                        .unwrap_or_else(|| "unknown error".to_string());
-                    eprintln!("error: {msg}");
-                    std::process::exit(1);
-                }
-                Err(e) => {
-                    eprintln!("error: {e}");
-                    std::process::exit(1);
-                }
-            }
+            call_and_print(&socket, "lock_cell", params, Duration::from_secs(10), false);
+        }
+        Commands::ConfirmLock { socket } => {
+            call_and_print(
+                &socket,
+                "confirm_lock",
+                serde_json::Value::Null,
+                Duration::from_secs(5),
+                false,
+            );
+        }
+        Commands::UnlockCell { rat, socket } => {
+            call_and_print(
+                &socket,
+                "unlock_cell",
+                serde_json::json!({ "rat": rat }),
+                Duration::from_secs(10),
+                false,
+            );
+        }
+        Commands::Reboot { socket } => {
+            call_and_print(
+                &socket,
+                "reboot_modem",
+                serde_json::Value::Null,
+                Duration::from_secs(10),
+                false,
+            );
         }
     }
 }

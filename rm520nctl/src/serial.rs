@@ -180,7 +180,9 @@ fn worker_loop(device: String, baudrate: u32, rx: mpsc::Receiver<SerialRequest>)
     while let Ok(req) = rx.recv() {
         if port.is_none() {
             match open_port(&device, baudrate) {
-                Ok(p) => {
+                Ok(mut p) => {
+                    // Best-effort disable echo (e.g. after modem reboot resets to ATE1).
+                    let _ = execute_at(p.as_mut(), "ATE0", Duration::from_millis(500));
                     port = Some(p);
                 }
                 Err(e) => {

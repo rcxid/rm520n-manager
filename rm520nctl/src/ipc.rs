@@ -1,6 +1,7 @@
 use crate::commands;
 use crate::serial::{SerialError, SerialHandle};
 use crate::state::Snapshot;
+use crate::watchdog::LockGuard;
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -73,10 +74,17 @@ fn error_code(err: &SerialError) -> &'static str {
     }
 }
 
-pub fn handle_request(req: Request, state: &SharedState, serial: &SerialHandle) -> Response {
+pub fn handle_request(
+    req: Request,
+    state: &SharedState,
+    serial: &SerialHandle,
+    guard: &Arc<LockGuard>,
+    lock_rollback_timeout: Duration,
+) -> Response {
     match req.method.as_str() {
         "status" => {
-            let snap = state.read().unwrap().clone();
+            let mut snap = state.read().unwrap().clone();
+            snap.lock_guard = guard.snapshot();
             match serde_json::to_value(snap) {
                 Ok(v) => Response::ok(req.id, v),
                 Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
@@ -84,7 +92,8 @@ pub fn handle_request(req: Request, state: &SharedState, serial: &SerialHandle) 
         }
         "refresh" => {
             let prev = state.read().unwrap().clone();
-            let next = commands::collect_snapshot(serial, &prev);
+            let mut next = commands::collect_snapshot(serial, &prev);
+            next.lock_guard = guard.snapshot();
             *state.write().unwrap() = next.clone();
             match serde_json::to_value(next) {
                 Ok(v) => Response::ok(req.id, v),
@@ -96,6 +105,142 @@ pub fn handle_request(req: Request, state: &SharedState, serial: &SerialHandle) 
                 Ok(v) => Response::ok(req.id, v),
                 Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
             },
+            Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+        },
+        "get_band_config" => match commands::get_band_config(serial) {
+            Ok(cfg) => match serde_json::to_value(cfg) {
+                Ok(v) => Response::ok(req.id, v),
+                Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
+            },
+            Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+        },
+        "set_mode" => {
+            let raw = req.params.get("mode").and_then(Value::as_str).unwrap_or("");
+            let mode = match commands::validate_mode(raw) {
+                Ok(m) => m,
+                Err(e) => return Response::err(req.id, "INVALID_PARAMS", e),
+            };
+            match commands::set_mode(serial, &mode) {
+                Ok(m) => Response::ok(req.id, serde_json::json!({ "mode_pref": m })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        "set_bands" => {
+            let key = req
+                .params
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            if !matches!(key, "lte_band" | "nr5g_band" | "nsa_nr5g_band") {
+                return Response::err(
+                    req.id,
+                    "INVALID_PARAMS",
+                    "params.key must be lte_band, nr5g_band, or nsa_nr5g_band",
+                );
+            }
+            let bands: Vec<u32> = req
+                .params
+                .get("bands")
+                .and_then(Value::as_array)
+                .map(|arr| {
+                    arr.iter()
+                        .filter_map(|v| v.as_u64().map(|n| n as u32))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let list = match commands::format_band_list(&bands) {
+                Ok(l) => l,
+                Err(e) => return Response::err(req.id, "INVALID_PARAMS", e),
+            };
+            match commands::set_bands(serial, key, &list) {
+                Ok(()) => Response::ok(req.id, serde_json::json!({ "key": key, "bands": list })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        "lock_cell" => {
+            let rat = req
+                .params
+                .get("rat")
+                .and_then(Value::as_str)
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let res = match rat.as_str() {
+                "4g" => {
+                    let Some(earfcn) = req.params.get("earfcn").and_then(Value::as_u64) else {
+                        return Response::err(req.id, "INVALID_PARAMS", "missing params.earfcn");
+                    };
+                    let Some(pci) = req.params.get("pci").and_then(Value::as_u64) else {
+                        return Response::err(req.id, "INVALID_PARAMS", "missing params.pci");
+                    };
+                    commands::lock_cell_4g(serial, earfcn as u32, pci as u32)
+                }
+                "5g" => {
+                    let Some(pci) = req.params.get("pci").and_then(Value::as_u64) else {
+                        return Response::err(req.id, "INVALID_PARAMS", "missing params.pci");
+                    };
+                    let Some(arfcn) = req.params.get("arfcn").and_then(Value::as_u64) else {
+                        return Response::err(req.id, "INVALID_PARAMS", "missing params.arfcn");
+                    };
+                    let Some(scs) = req.params.get("scs").and_then(Value::as_u64) else {
+                        return Response::err(req.id, "INVALID_PARAMS", "missing params.scs");
+                    };
+                    let Some(band) = req.params.get("band").and_then(Value::as_u64) else {
+                        return Response::err(req.id, "INVALID_PARAMS", "missing params.band");
+                    };
+                    commands::lock_cell_5g(
+                        serial,
+                        pci as u32,
+                        arfcn as u32,
+                        scs as u32,
+                        band as u32,
+                    )
+                }
+                _ => {
+                    return Response::err(req.id, "INVALID_PARAMS", "params.rat must be 4g or 5g");
+                }
+            };
+            match res {
+                Ok(()) => {
+                    guard.arm(rat, lock_rollback_timeout);
+                    Response::ok(
+                        req.id,
+                        serde_json::to_value(guard.snapshot()).unwrap_or(Value::Null),
+                    )
+                }
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        "confirm_lock" => {
+            let confirmed = guard.confirm();
+            Response::ok(req.id, serde_json::json!({ "confirmed": confirmed }))
+        }
+        "unlock_cell" => {
+            let rat = req
+                .params
+                .get("rat")
+                .and_then(Value::as_str)
+                .unwrap_or("all")
+                .to_ascii_lowercase();
+            if !matches!(rat.as_str(), "4g" | "5g" | "all") {
+                return Response::err(
+                    req.id,
+                    "INVALID_PARAMS",
+                    "params.rat must be 4g, 5g, or all",
+                );
+            }
+            match commands::unlock_cell(serial, &rat) {
+                Ok(()) => {
+                    guard.disarm();
+                    Response::ok(req.id, serde_json::json!({ "unlocked": rat }))
+                }
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        "reboot_modem" => match commands::reboot_modem(serial) {
+            Ok(()) => {
+                guard.disarm();
+                Response::ok(req.id, serde_json::json!({ "rebooting": true }))
+            }
             Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
         },
         "at" => {
@@ -123,7 +268,13 @@ pub fn handle_request(req: Request, state: &SharedState, serial: &SerialHandle) 
     }
 }
 
-fn handle_client(stream: UnixStream, state: SharedState, serial: SerialHandle) {
+fn handle_client(
+    stream: UnixStream,
+    state: SharedState,
+    serial: SerialHandle,
+    guard: Arc<LockGuard>,
+    lock_rollback_timeout: Duration,
+) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
 
@@ -147,7 +298,7 @@ fn handle_client(stream: UnixStream, state: SharedState, serial: SerialHandle) {
         }
 
         let resp = match serde_json::from_str::<Request>(trimmed) {
-            Ok(req) => handle_request(req, &state, &serial),
+            Ok(req) => handle_request(req, &state, &serial, &guard, lock_rollback_timeout),
             Err(e) => Response::err(None, "INVALID_JSON", e.to_string()),
         };
 
@@ -165,6 +316,8 @@ pub fn serve_forever(
     socket_path: &Path,
     state: SharedState,
     serial: SerialHandle,
+    guard: Arc<LockGuard>,
+    lock_rollback_timeout: Duration,
 ) -> std::io::Result<()> {
     if let Some(parent) = socket_path.parent() {
         let _ = fs::create_dir_all(parent);
@@ -181,7 +334,8 @@ pub fn serve_forever(
             Ok(stream) => {
                 let st = Arc::clone(&state);
                 let ser = serial.clone();
-                thread::spawn(move || handle_client(stream, st, ser));
+                let grd = Arc::clone(&guard);
+                thread::spawn(move || handle_client(stream, st, ser, grd, lock_rollback_timeout));
             }
             Err(e) => {
                 warn!("unix socket accept error: {e}");
@@ -222,10 +376,12 @@ mod tests {
     use crate::serial::SerialWorker;
 
     #[test]
-    fn test_handle_status_and_unknown_method() {
+    fn test_handle_status_and_validation() {
         let state = Arc::new(RwLock::new(Snapshot::default()));
+        let guard = Arc::new(LockGuard::new());
         let worker = SerialWorker::spawn("/dev/nonexistent-rm520n-test".to_string(), 115_200);
         let handle = worker.handle();
+        let timeout = Duration::from_secs(120);
 
         let status_resp = handle_request(
             Request {
@@ -235,34 +391,55 @@ mod tests {
             },
             &state,
             &handle,
+            &guard,
+            timeout,
         );
         assert!(status_resp.ok);
         assert_eq!(status_resp.id, Some(1));
-        assert!(status_resp.data.is_some());
 
-        let bad_resp = handle_request(
+        let bad_mode = handle_request(
             Request {
                 id: Some(2),
-                method: "nope".to_string(),
+                method: "set_mode".to_string(),
+                params: serde_json::json!({ "mode": "INVALID" }),
+            },
+            &state,
+            &handle,
+            &guard,
+            timeout,
+        );
+        assert!(!bad_mode.ok);
+        assert_eq!(bad_mode.error.unwrap().code, "INVALID_PARAMS");
+
+        let bad_band = handle_request(
+            Request {
+                id: Some(3),
+                method: "set_bands".to_string(),
+                params: serde_json::json!({ "key": "bad_key", "bands": [78] }),
+            },
+            &state,
+            &handle,
+            &guard,
+            timeout,
+        );
+        assert!(!bad_band.ok);
+        assert_eq!(bad_band.error.unwrap().code, "INVALID_PARAMS");
+
+        guard.arm("5g", Duration::from_secs(60));
+        let confirm_resp = handle_request(
+            Request {
+                id: Some(4),
+                method: "confirm_lock".to_string(),
                 params: Value::Null,
             },
             &state,
             &handle,
+            &guard,
+            timeout,
         );
-        assert!(!bad_resp.ok);
-        assert_eq!(bad_resp.error.unwrap().code, "UNKNOWN_METHOD");
-
-        let bad_at = handle_request(
-            Request {
-                id: Some(3),
-                method: "at".to_string(),
-                params: serde_json::json!({}),
-            },
-            &state,
-            &handle,
-        );
-        assert!(!bad_at.ok);
-        assert_eq!(bad_at.error.unwrap().code, "INVALID_PARAMS");
+        assert!(confirm_resp.ok);
+        assert_eq!(confirm_resp.data.unwrap()["confirmed"], true);
+        assert!(!guard.snapshot().active);
 
         drop(handle);
         worker.join();
