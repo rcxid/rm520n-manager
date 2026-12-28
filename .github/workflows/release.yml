@@ -76,6 +76,8 @@ jobs:
           tar --use-compress-program=zstd -xf "/tmp/${SDK_FILE}" -C /tmp/openwrt-sdk --strip-components=1
 
       - name: Build OpenWrt .apk packages
+        env:
+          APK_SIGN_KEY: ${{ secrets.APK_SIGN_KEY }}
         run: |
           cd /tmp/openwrt-sdk
 
@@ -99,7 +101,23 @@ jobs:
           find bin/packages -type f \( -name "rm520nctl*.apk" -o -name "luci-app-rm520n*.apk" -o -name "luci-i18n-rm520n-zh-cn*.apk" \) -exec cp {} "${GITHUB_WORKSPACE}/dist/" \;
           cp "${GITHUB_WORKSPACE}/rm520nctl/bin/rm520nctl" "${GITHUB_WORKSPACE}/dist/rm520nctl-${{ steps.ver.outputs.version }}-aarch64-musl"
           cd "${GITHUB_WORKSPACE}/dist"
-          /tmp/openwrt-sdk/staging_dir/host/bin/apk mkndx --allow-untrusted --output packages.adb *.apk
+          if [ -n "$APK_SIGN_KEY" ]; then
+            SIGN_KEY_FILE="$(mktemp)"
+            trap 'rm -f "$SIGN_KEY_FILE"' EXIT
+            printf '%s\n' "$APK_SIGN_KEY" > "$SIGN_KEY_FILE"
+            chmod 600 "$SIGN_KEY_FILE"
+            unset APK_SIGN_KEY
+            /tmp/openwrt-sdk/staging_dir/host/bin/apk mkndx \
+              --allow-untrusted \
+              --sign "$SIGN_KEY_FILE" \
+              --output packages.adb \
+              *.apk
+            rm -f "$SIGN_KEY_FILE"
+            echo "Signed packages.adb with APK_SIGN_KEY"
+          else
+            echo "::error::Missing APK_SIGN_KEY secret"
+            exit 1
+          fi
           sha256sum * > sha256sums.txt
           ls -lh
 
@@ -130,6 +148,7 @@ jobs:
 
           FEED_URL="https://${GITHUB_REPOSITORY_OWNER}.github.io/${GITHUB_REPOSITORY#*/}/${REPO_PATH}/packages.adb"
           printf '%s\n' "$FEED_URL" > "$SITE/rm520n-manager.list"
+          cp "${GITHUB_WORKSPACE}/repo/rm520n-manager.pem.pub" "$SITE/rm520n-manager.pem"
           sed -e "s|{{VER}}|${VER}|g" \
               -e "s|{{REPO}}|${GITHUB_REPOSITORY}|g" \
               -e "s|{{REPO_PATH}}|${REPO_PATH}|g" \

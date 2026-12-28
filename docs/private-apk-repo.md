@@ -84,30 +84,30 @@ https://rcxid.github.io/rm520n-manager/openwrt/25.12/aarch64_cortex-a53/packages
 
 ---
 
-## 4. 路由器端使用流程（上线后）
+## 4. 路由器端使用流程（已启用正式签名源）
 
-### 添加私有源（一次性）
+### 导入公钥并添加私有源（一次性）
 ```bash
-echo "https://rcxid.github.io/rm520n-manager/openwrt/25.12/aarch64_cortex-a53/packages.adb" \
-  > /etc/apk/repositories.d/rm520n-manager.list
+wget -O /etc/apk/keys/rm520n-manager.pem https://rcxid.github.io/rm520n-manager/rm520n-manager.pem
+wget -O /etc/apk/repositories.d/rm520n-manager.list https://rcxid.github.io/rm520n-manager/rm520n-manager.list
 ```
 
 ### 安装
 ```bash
 apk update
-apk add --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
+apk add rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
 ```
 
 ### 升级（发新版后）
 ```bash
 apk update
-apk upgrade --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
+apk upgrade rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
 ```
 
 ### 卸载 / 移除源
 ```bash
 apk del luci-i18n-rm520n-zh-cn luci-app-rm520n rm520nctl
-rm -f /etc/apk/repositories.d/rm520n-manager.list
+rm -f /etc/apk/repositories.d/rm520n-manager.list /etc/apk/keys/rm520n-manager.pem
 apk update
 ```
 

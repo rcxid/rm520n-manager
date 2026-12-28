@@ -37,18 +37,18 @@ rm520n-manager/
     └── htdocs/luci-static/resources/view/rm520n/
 ```
 
-## 通过私有 `apk` 源安装与升级（OpenWrt 25.12）
+## 通过签名私有 `apk` 源安装与升级（OpenWrt 25.12）
 
 ```bash
-# 1. 添加私有源（一次性）
-echo "https://rcxid.github.io/rm520n-manager/openwrt/25.12/aarch64_cortex-a53/packages.adb" \
-  > /etc/apk/repositories.d/rm520n-manager.list
+# 1. 导入签名公钥并添加私有源（一次性）
+wget -O /etc/apk/keys/rm520n-manager.pem https://rcxid.github.io/rm520n-manager/rm520n-manager.pem
+wget -O /etc/apk/repositories.d/rm520n-manager.list https://rcxid.github.io/rm520n-manager/rm520n-manager.list
 
-# 2. 安装
-apk update && apk add --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
+# 2. 安装（无需 --allow-untrusted）
+apk update && apk add rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
 
 # 3. 升级
-apk update && apk upgrade --allow-untrusted rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
+apk update && apk upgrade rm520nctl luci-app-rm520n luci-i18n-rm520n-zh-cn
 ```
 
 ## 文档
