@@ -1,0 +1,34 @@
+{
+	"luci-app-rm520n": {
+		"description": "Grant LuCI UI access to RM520N-GL 5G modem manager",
+		"read": {
+			"ubus": {
+				"rm520nctl": [
+					"status",
+					"neighbors",
+					"get_band_config"
+				]
+			},
+			"uci": [
+				"rm520nctl"
+			]
+		},
+		"write": {
+			"ubus": {
+				"rm520nctl": [
+					"refresh",
+					"set_mode",
+					"set_bands",
+					"lock_cell",
+					"confirm_lock",
+					"unlock_cell",
+					"reboot_modem",
+					"at"
+				]
+			},
+			"uci": [
+				"rm520nctl"
+			]
+		}
+	}
+}

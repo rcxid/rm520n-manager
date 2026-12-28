@@ -1,0 +1,44 @@
+{
+	"admin/modem": {
+		"title": "5G Modem",
+		"order": 60,
+		"action": {
+			"type": "firstchild"
+		},
+		"depends": {
+			"acl": [ "luci-app-rm520n" ]
+		}
+	},
+	"admin/modem/overview": {
+		"title": "Overview",
+		"order": 10,
+		"action": {
+			"type": "view",
+			"path": "rm520n/overview"
+		}
+	},
+	"admin/modem/lock": {
+		"title": "Band & Cell Lock",
+		"order": 20,
+		"action": {
+			"type": "view",
+			"path": "rm520n/lock"
+		}
+	},
+	"admin/modem/terminal": {
+		"title": "AT Terminal",
+		"order": 30,
+		"action": {
+			"type": "view",
+			"path": "rm520n/terminal"
+		}
+	},
+	"admin/modem/settings": {
+		"title": "Settings",
+		"order": 40,
+		"action": {
+			"type": "view",
+			"path": "rm520n/settings"
+		}
+	}
+}
