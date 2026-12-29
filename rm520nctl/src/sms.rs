@@ -414,6 +414,8 @@ pub fn parse_cmgl(body: &str) -> Vec<SmsMessage> {
 
 pub fn list_sms(serial: &SerialHandle) -> Result<Vec<SmsMessage>, SerialError> {
     let _ = serial.send_at("AT+CMGF=0", Duration::from_secs(2));
+    // Ensure we read from module storage (ME), where messages persist across SIM swaps.
+    let _ = serial.send_at("AT+CPMS=\"ME\",\"ME\",\"ME\"", Duration::from_secs(2));
     let body = serial.send_at("AT+CMGL=4", SMS_TIMEOUT)?;
     Ok(parse_cmgl(&body))
 }

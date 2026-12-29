@@ -3,6 +3,12 @@
 'require rpc';
 'require ui';
 
+const callStatus = rpc.declare({
+	object: 'rm520nctl',
+	method: 'status',
+	expect: {}
+});
+
 const callSmsList = rpc.declare({
 	object: 'rm520nctl',
 	method: 'sms_list',
@@ -34,7 +40,10 @@ function showResult(res, okMsg) {
 
 return view.extend({
 	load: function () {
-		return callSmsList();
+		return Promise.all([
+			callStatus(),
+			callSmsList()
+		]);
 	},
 
 	renderList: function (container, res) {
@@ -42,7 +51,10 @@ return view.extend({
 			container.removeChild(container.firstChild);
 
 		if (!res || !res.ok) {
-			const msg = (res && res.error && res.error.message) ? res.error.message : _('Failed to load SMS messages.');
+			const code = (res && res.error) ? res.error.code : '';
+			const msg = code === 'SIM_NOT_READY'
+				? _('No SIM card detected; SMS storage cannot be read without a SIM card.')
+				: ((res && res.error && res.error.message) ? res.error.message : _('Failed to load SMS messages.'));
 			container.appendChild(E('div', { 'class': 'alert-message warning' }, msg));
 			return;
 		}
@@ -87,20 +99,26 @@ return view.extend({
 		container.appendChild(tbl);
 	},
 
-	render: function (initial) {
+	render: function (loaded) {
 		const self = this;
+		const statusRes = loaded ? loaded[0] : null;
+		const initialSms = loaded ? loaded[1] : null;
+		const simReady = Boolean(statusRes && statusRes.ok && statusRes.data && statusRes.data.sim === 'ready');
+
 		const listBox = E('div', { 'style': 'margin-top:10px' });
-		this.renderList(listBox, initial);
+		this.renderList(listBox, initialSms);
 
 		const toInput = E('input', {
 			'class': 'cbi-input-text',
 			'style': 'width:260px',
-			'placeholder': '10086'
+			'placeholder': '10086',
+			'disabled': simReady ? null : 'disabled'
 		});
 		const textInput = E('textarea', {
 			'class': 'cbi-input-textarea',
 			'style': 'width:100%;min-height:80px',
-			'placeholder': _('Enter SMS content (ASCII up to 160 chars, Unicode/Chinese up to 70 chars).')
+			'placeholder': _('Enter SMS content (ASCII up to 160 chars, Unicode/Chinese up to 70 chars).'),
+			'disabled': simReady ? null : 'disabled'
 		});
 
 		const refreshBtn = E('button', {
@@ -115,7 +133,9 @@ return view.extend({
 
 		const sendBtn = E('button', {
 			'class': 'btn cbi-button-apply',
+			'disabled': simReady ? null : 'disabled',
 			'click': function (ev) {
+				if (!simReady) return;
 				const to = toInput.value.trim();
 				const text = textInput.value;
 				if (!to || !text) {
@@ -133,25 +153,29 @@ return view.extend({
 			}
 		}, _('Send SMS'));
 
+		const sendSection = E('div', { 'class': 'cbi-section' }, [
+			E('h3', {}, _('Send SMS'))
+		]);
+		if (!simReady) {
+			sendSection.appendChild(E('div', { 'class': 'alert-message warning', 'style': 'margin-bottom:10px' },
+				_('SIM card is not inserted or not ready. Sending SMS is disabled.')));
+		}
+		sendSection.appendChild(E('table', { 'class': 'table' }, [
+			E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('Recipient')),
+				E('td', { 'class': 'td left' }, toInput)
+			]),
+			E('tr', { 'class': 'tr' }, [
+				E('td', { 'class': 'td left', 'style': 'font-weight:600;vertical-align:top' }, _('Message')),
+				E('td', { 'class': 'td left' }, textInput)
+			])
+		]));
+		sendSection.appendChild(E('div', { 'style': 'margin-top:8px' }, [sendBtn]));
+
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('SMS Messages')),
 			E('div', { 'class': 'cbi-map-descr' }, _('Read, send, and delete SMS messages in PDU mode (supports Chinese and concatenated multipart messages).')),
-
-			E('div', { 'class': 'cbi-section' }, [
-				E('h3', {}, _('Send SMS')),
-				E('table', { 'class': 'table' }, [
-					E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('Recipient')),
-						E('td', { 'class': 'td left' }, toInput)
-					]),
-					E('tr', { 'class': 'tr' }, [
-						E('td', { 'class': 'td left', 'style': 'font-weight:600;vertical-align:top' }, _('Message')),
-						E('td', { 'class': 'td left' }, textInput)
-					])
-				]),
-				E('div', { 'style': 'margin-top:8px' }, [sendBtn])
-			]),
-
+			sendSection,
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Inbox')),
 				E('div', {}, [refreshBtn]),

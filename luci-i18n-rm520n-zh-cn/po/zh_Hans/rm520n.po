@@ -498,3 +498,9 @@ msgstr "WWAN 未连接"
 
 msgid "WWAN IPv4 / IPv6"
 msgstr "WWAN IPv4 / IPv6"
+
+msgid "No SIM card detected; SMS storage cannot be read without a SIM card."
+msgstr "未检测到 SIM 卡，当前无法读取短信存储。"
+
+msgid "SIM card is not inserted or not ready. Sending SMS is disabled."
+msgstr "SIM 卡未插入或未就绪，已禁用发送短信功能。"

@@ -1,7 +1,7 @@
 use crate::commands;
 use crate::serial::{SerialError, SerialHandle};
 use crate::sms;
-use crate::state::Snapshot;
+use crate::state::{SimStatus, Snapshot};
 use crate::watchdog::{LockGuard, NetworkWatchdog};
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
@@ -294,9 +294,26 @@ pub fn handle_request(
                 Ok(v) => Response::ok(req.id, v),
                 Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
             },
+            Err(SerialError::ModemError(ref msg))
+                if msg.contains("CMS ERROR: 310") || msg.contains("CME ERROR: 10") =>
+            {
+                Response::err(
+                    req.id,
+                    "SIM_NOT_READY",
+                    "SIM card is not inserted; SMS storage cannot be read",
+                )
+            }
             Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
         },
         "sms_send" => {
+            let sim_ready = state.read().unwrap().sim == Some(SimStatus::Ready);
+            if !sim_ready {
+                return Response::err(
+                    req.id,
+                    "SIM_NOT_READY",
+                    "SIM card is not ready; cannot send SMS",
+                );
+            }
             let to = req.params.get("to").and_then(Value::as_str).unwrap_or("").trim();
             let text = req.params.get("text").and_then(Value::as_str).unwrap_or("");
             if to.is_empty() || text.is_empty() {
@@ -538,6 +555,21 @@ mod tests {
         assert!(confirm_resp.ok);
         assert_eq!(confirm_resp.data.unwrap()["confirmed"], true);
         assert!(!guard.snapshot().active);
+
+        let sms_no_sim = handle_request(
+            Request {
+                id: Some(6),
+                method: "sms_send".to_string(),
+                params: serde_json::json!({ "to": "10086", "text": "hi" }),
+            },
+            &state,
+            &handle,
+            &guard,
+            &watchdog,
+            timeout,
+        );
+        assert!(!sms_no_sim.ok);
+        assert_eq!(sms_no_sim.error.unwrap().code, "SIM_NOT_READY");
 
         drop(handle);
         worker.join();
