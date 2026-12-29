@@ -6,7 +6,8 @@
 				"rm520nctl": [
 					"status",
 					"neighbors",
-					"get_band_config"
+					"get_band_config",
+					"sms_list"
 				]
 			},
 			"uci": [
@@ -25,6 +26,8 @@
 					"confirm_lock",
 					"unlock_cell",
 					"reboot_modem",
+					"sms_send",
+					"sms_delete",
 					"at"
 				]
 			},

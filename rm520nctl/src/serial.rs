@@ -64,10 +64,18 @@ pub fn parse_at_frame(cmd: &str, raw: &str) -> FrameStatus {
     FrameStatus::Incomplete
 }
 
-struct SerialRequest {
-    cmd: String,
-    timeout: Duration,
-    reply: mpsc::Sender<Result<String, SerialError>>,
+enum SerialRequest {
+    At {
+        cmd: String,
+        timeout: Duration,
+        reply: mpsc::Sender<Result<String, SerialError>>,
+    },
+    SmsPdu {
+        tpdu_len: usize,
+        pdu_hex: String,
+        timeout: Duration,
+        reply: mpsc::Sender<Result<String, SerialError>>,
+    },
 }
 
 #[derive(Clone)]
@@ -79,8 +87,27 @@ impl SerialHandle {
     pub fn send_at(&self, cmd: impl Into<String>, timeout: Duration) -> Result<String, SerialError> {
         let (reply_tx, reply_rx) = mpsc::channel();
         self.tx
-            .send(SerialRequest {
+            .send(SerialRequest::At {
                 cmd: cmd.into(),
+                timeout,
+                reply: reply_tx,
+            })
+            .map_err(|_| SerialError::WorkerStopped)?;
+
+        reply_rx.recv().map_err(|_| SerialError::WorkerStopped)?
+    }
+
+    pub fn send_sms_pdu(
+        &self,
+        tpdu_len: usize,
+        pdu_hex: impl Into<String>,
+        timeout: Duration,
+    ) -> Result<String, SerialError> {
+        let (reply_tx, reply_rx) = mpsc::channel();
+        self.tx
+            .send(SerialRequest::SmsPdu {
+                tpdu_len,
+                pdu_hex: pdu_hex.into(),
                 timeout,
                 reply: reply_tx,
             })
@@ -174,10 +201,79 @@ fn execute_at(
     }
 }
 
+fn execute_sms_pdu(
+    port: &mut dyn SerialPort,
+    tpdu_len: usize,
+    pdu_hex: &str,
+    timeout: Duration,
+) -> Result<String, SerialError> {
+    let _ = port.clear(serialport::ClearBuffer::Input);
+    let cmgs = format!("AT+CMGS={tpdu_len}\r\n");
+    port.write_all(cmgs.as_bytes())
+        .map_err(|e| SerialError::Io(e.to_string()))?;
+    port.flush().map_err(|e| SerialError::Io(e.to_string()))?;
+
+    let deadline = Instant::now() + timeout;
+    let mut raw = String::new();
+    let mut buf = [0u8; 256];
+
+    // Step 1: wait for '>' prompt from modem
+    loop {
+        if Instant::now() >= deadline {
+            return Err(SerialError::Timeout(timeout));
+        }
+        match port.read(&mut buf) {
+            Ok(0) => continue,
+            Ok(n) => {
+                raw.push_str(&String::from_utf8_lossy(&buf[..n]));
+                if raw.contains('>') {
+                    break;
+                }
+                if raw.contains("ERROR") {
+                    return Err(SerialError::ModemError(raw.trim().to_string()));
+                }
+            }
+            Err(ref e) if e.kind() == io::ErrorKind::TimedOut => continue,
+            Err(e) => return Err(SerialError::Io(e.to_string())),
+        }
+    }
+
+    // Step 2: write PDU hex followed by Ctrl+Z (0x1A)
+    let mut payload = pdu_hex.trim().as_bytes().to_vec();
+    payload.push(0x1A);
+    port.write_all(&payload)
+        .map_err(|e| SerialError::Io(e.to_string()))?;
+    port.flush().map_err(|e| SerialError::Io(e.to_string()))?;
+
+    raw.clear();
+    loop {
+        if Instant::now() >= deadline {
+            return Err(SerialError::Timeout(timeout));
+        }
+        match port.read(&mut buf) {
+            Ok(0) => continue,
+            Ok(n) => {
+                raw.push_str(&String::from_utf8_lossy(&buf[..n]));
+                match parse_at_frame("", &raw) {
+                    FrameStatus::Incomplete => continue,
+                    FrameStatus::Ok(body) => return Ok(body),
+                    FrameStatus::Error(err) => return Err(SerialError::ModemError(err)),
+                }
+            }
+            Err(ref e) if e.kind() == io::ErrorKind::TimedOut => continue,
+            Err(e) => return Err(SerialError::Io(e.to_string())),
+        }
+    }
+}
+
 fn worker_loop(device: String, baudrate: u32, rx: mpsc::Receiver<SerialRequest>) {
     let mut port: Option<Box<dyn SerialPort>> = None;
 
     while let Ok(req) = rx.recv() {
+        let reply = match &req {
+            SerialRequest::At { reply, .. } | SerialRequest::SmsPdu { reply, .. } => reply.clone(),
+        };
+
         if port.is_none() {
             match open_port(&device, baudrate) {
                 Ok(mut p) => {
@@ -187,18 +283,28 @@ fn worker_loop(device: String, baudrate: u32, rx: mpsc::Receiver<SerialRequest>)
                 }
                 Err(e) => {
                     warn!("{e}");
-                    let _ = req.reply.send(Err(e));
+                    let _ = reply.send(Err(e));
                     continue;
                 }
             }
         }
 
-        let res = execute_at(port.as_mut().unwrap().as_mut(), &req.cmd, req.timeout);
+        let res = match req {
+            SerialRequest::At { cmd, timeout, .. } => {
+                execute_at(port.as_mut().unwrap().as_mut(), &cmd, timeout)
+            }
+            SerialRequest::SmsPdu {
+                tpdu_len,
+                pdu_hex,
+                timeout,
+                ..
+            } => execute_sms_pdu(port.as_mut().unwrap().as_mut(), tpdu_len, &pdu_hex, timeout),
+        };
         if matches!(res, Err(SerialError::Io(_))) {
             warn!("closing serial port after I/O error; will reopen on next command");
             port = None;
         }
-        let _ = req.reply.send(res);
+        let _ = reply.send(res);
     }
 }
 

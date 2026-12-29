@@ -1,5 +1,6 @@
 use crate::commands;
 use crate::serial::{SerialError, SerialHandle};
+use crate::sms;
 use crate::state::Snapshot;
 use crate::watchdog::{LockGuard, NetworkWatchdog};
 use log::{info, warn};
@@ -277,6 +278,33 @@ pub fn handle_request(
             }
             Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
         },
+        "sms_list" => match sms::list_sms(serial) {
+            Ok(list) => match serde_json::to_value(list) {
+                Ok(v) => Response::ok(req.id, v),
+                Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
+            },
+            Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+        },
+        "sms_send" => {
+            let to = req.params.get("to").and_then(Value::as_str).unwrap_or("").trim();
+            let text = req.params.get("text").and_then(Value::as_str).unwrap_or("");
+            if to.is_empty() || text.is_empty() {
+                return Response::err(req.id, "INVALID_PARAMS", "missing params.to or params.text");
+            }
+            match sms::send_sms(serial, to, text) {
+                Ok(()) => Response::ok(req.id, serde_json::json!({ "sent": true })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        "sms_delete" => {
+            let Some(index) = req.params.get("index").and_then(Value::as_u64) else {
+                return Response::err(req.id, "INVALID_PARAMS", "missing params.index");
+            };
+            match sms::delete_sms(serial, index as u32) {
+                Ok(()) => Response::ok(req.id, serde_json::json!({ "deleted": index })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
         "at" => {
             let cmd = req
                 .params

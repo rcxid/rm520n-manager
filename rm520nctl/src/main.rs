@@ -3,6 +3,7 @@ mod config;
 mod ipc;
 mod parser;
 mod serial;
+mod sms;
 mod state;
 mod watchdog;
 
@@ -167,6 +168,13 @@ enum Commands {
         #[arg(long, default_value = DEFAULT_SOCKET)]
         socket: PathBuf,
     },
+    /// Manage SMS messages (list, send, delete)
+    Sms {
+        #[command(subcommand)]
+        action: SmsAction,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
     /// Execute a raw IPC method and return the full JSON envelope (used by rpcd fallback)
     Rpc {
         method: String,
@@ -175,6 +183,16 @@ enum Commands {
         #[arg(long, default_value = DEFAULT_SOCKET)]
         socket: PathBuf,
     },
+}
+
+#[derive(Subcommand)]
+enum SmsAction {
+    /// List stored SMS messages (PDU decoded with multipart merge)
+    List,
+    /// Send an SMS message (auto-selects GSM-7 or UCS-2 for Chinese)
+    Send { to: String, text: String },
+    /// Delete a stored SMS message by index
+    Delete { index: u32 },
 }
 
 fn init_logger(verbose: bool) {
@@ -522,6 +540,29 @@ fn main() {
                 false,
             );
         }
+        Commands::Sms { action, socket } => match action {
+            SmsAction::List => call_and_print(
+                &socket,
+                "sms_list",
+                serde_json::Value::Null,
+                Duration::from_secs(15),
+                false,
+            ),
+            SmsAction::Send { to, text } => call_and_print(
+                &socket,
+                "sms_send",
+                serde_json::json!({ "to": to, "text": text }),
+                Duration::from_secs(15),
+                false,
+            ),
+            SmsAction::Delete { index } => call_and_print(
+                &socket,
+                "sms_delete",
+                serde_json::json!({ "index": index }),
+                Duration::from_secs(10),
+                false,
+            ),
+        },
         Commands::Rpc {
             method,
             params,

@@ -122,6 +122,17 @@ const methods = {
 	reboot_modem: {
 		call: () => rpc_call('reboot_modem', {})
 	},
+	sms_list: {
+		call: () => rpc_call('sms_list', {})
+	},
+	sms_send: {
+		args: { to: '', text: '' },
+		call: (req) => rpc_call('sms_send', { to: req.args.to, text: req.args.text })
+	},
+	sms_delete: {
+		args: { index: 0 },
+		call: (req) => rpc_call('sms_delete', { index: req.args.index })
+	},
 	at: {
 		args: { cmd: '', timeout_ms: 2000 },
 		call: (req) => rpc_call('at', { cmd: req.args.cmd, timeout_ms: req.args.timeout_ms || 2000 })

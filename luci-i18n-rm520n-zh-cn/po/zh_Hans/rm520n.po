@@ -378,3 +378,105 @@ msgstr "保活重拉接口"
 
 msgid "Watchdog Interval (seconds)"
 msgstr "看门狗探测间隔（秒）"
+
+msgid "-- Select a preset AT command --"
+msgstr "-- 选择常用 AT 指令 --"
+
+msgid "Check SIM card status"
+msgstr "检查 SIM 卡状态"
+
+msgid "Full modem firmware build version"
+msgstr "查询模组完整固件版本号"
+
+msgid "Modem manufacturer, model, and firmware revision"
+msgstr "查询模组厂商、型号与固件版本"
+
+msgid "Preset Command"
+msgstr "常用指令"
+
+msgid "Query NR5G SA/NSA mode (0=auto, 1=NSA, 2=SA)"
+msgstr "查询 NR5G SA/NSA 模式（0=自动，1=仅 NSA，2=仅 SA）"
+
+msgid "Query PCIe mode (1=RC mode)"
+msgstr "查询 PCIe 模式（1=RC 模式）"
+
+msgid "Query USB network mode (0=QMI, 2=MBIM)"
+msgstr "查询 USB 拨号模式（0=QMI，2=MBIM）"
+
+msgid "Query carrier aggregation (PCC/SCC) info"
+msgstr "查询载波聚合（PCC/SCC）信息"
+
+msgid "Query current operator and access technology"
+msgstr "查询当前运营商与接入技术"
+
+msgid "Query data interface (0=USB, 1=PCIe)"
+msgstr "查询数据面接口（0=USB，1=PCIe）"
+
+msgid "Query network mode preference (AUTO/LTE/NR5G)"
+msgstr "查询网络制式偏好（AUTO/LTE/NR5G）"
+
+msgid "Query serving cell and signal metrics"
+msgstr "查询服务小区与信号指标"
+
+msgid "Read SIM subscriber phone number"
+msgstr "读取 SIM 卡本机号码"
+
+msgid "Read modem temperature sensors"
+msgstr "读取模组各测温点温度"
+
+msgid "Scan nearby 4G/5G neighbor cells"
+msgstr "扫描周围 4G/5G 邻区"
+
+msgid "Action"
+msgstr "操作"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "Delete this SMS message?"
+msgstr "确认删除这条短信吗？"
+
+msgid "Enter SMS content (ASCII up to 160 chars, Unicode/Chinese up to 70 chars)."
+msgstr "输入短信内容（纯英文最多 160 字符，中文最多 70 字符）。"
+
+msgid "Failed to load SMS messages."
+msgstr "读取短信列表失败。"
+
+msgid "Inbox"
+msgstr "收件箱"
+
+msgid "Message"
+msgstr "内容"
+
+msgid "No SMS messages stored."
+msgstr "暂无短信记录。"
+
+msgid "Read, send, and delete SMS messages in PDU mode (supports Chinese and concatenated multipart messages)."
+msgstr "以 PDU 模式收发与删除短信（支持中文与长短信自动拼接）。"
+
+msgid "Recipient"
+msgstr "接收号码"
+
+msgid "Recipient and message text are required."
+msgstr "请填写接收号码和短信内容。"
+
+msgid "Refresh Inbox"
+msgstr "刷新收件箱"
+
+msgid "SMS"
+msgstr "短信"
+
+msgid "SMS Messages"
+msgstr "短信管理"
+
+msgid "SMS sent."
+msgstr "短信已发送。"
+
+msgid "Send SMS"
+msgstr "发送短信"
+
+msgid "Sender"
+msgstr "发件人"
+
+msgid "Time"
+msgstr "时间"
