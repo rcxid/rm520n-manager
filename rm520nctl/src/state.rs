@@ -8,6 +8,7 @@ pub struct ModemInfo {
     pub imei: Option<String>,
     pub imsi: Option<String>,
     pub iccid: Option<String>,
+    pub phone: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -133,9 +134,21 @@ pub struct TempReading {
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct BandConfig {
     pub mode_pref: Option<String>,
+    /// `0` = SA+NSA auto, `1` = NSA only (disable SA), `2` = SA only (disable NSA)
+    pub nr5g_disable_mode: Option<u8>,
     pub lte_bands: Vec<u32>,
     pub nr5g_sa_bands: Vec<u32>,
     pub nr5g_nsa_bands: Vec<u32>,
+}
+
+#[allow(dead_code)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct WatchdogState {
+    pub enabled: bool,
+    pub consecutive_failures: u32,
+    pub reboots_used: u32,
+    pub last_action: Option<String>,
+    pub last_action_at_unix: Option<u64>,
 }
 
 #[allow(dead_code)]
@@ -161,4 +174,5 @@ pub struct Snapshot {
     /// `0` = USB, `1` = PCIe (e.g. C8-668GL routes PCIe to `eth1`)
     pub data_interface: Option<u32>,
     pub lock_guard: LockGuardState,
+    pub watchdog: WatchdogState,
 }

@@ -1,7 +1,14 @@
 use crate::parser;
 use crate::serial::{SerialError, SerialHandle};
 use crate::state::{BandConfig, NeighborCell, SimStatus, Snapshot};
+use std::process::Command;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+pub const DEFAULT_LTE_BANDS: &str =
+    "1:2:3:4:5:7:8:12:13:14:17:18:19:20:25:26:28:29:30:32:34:38:39:40:41:42:43:46:48:66:71";
+pub const DEFAULT_NR5G_SA_BANDS: &str =
+    "1:2:3:5:7:8:12:13:14:18:20:25:26:28:29:30:38:40:41:48:66:70:71:75:76:77:78:79";
+pub const DEFAULT_NR5G_NSA_BANDS: &str = "0";
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
 const NEIGHBOR_TIMEOUT: Duration = Duration::from_secs(5);
@@ -78,6 +85,13 @@ pub fn collect_snapshot(serial: &SerialHandle, prev: &Snapshot) -> Snapshot {
                 snap.modem.iccid = parser::parse_qccid(&body);
             }
         }
+        if snap.modem.phone.is_none() {
+            if let Ok(body) = serial.send_at("AT+CNUM", DEFAULT_TIMEOUT) {
+                snap.modem.phone = parser::parse_cnum(&body);
+            }
+        }
+    } else {
+        snap.modem.phone = None;
     }
 
     if let Ok(body) = serial.send_at("AT+COPS?", DEFAULT_TIMEOUT) {
@@ -122,6 +136,9 @@ pub fn get_band_config(serial: &SerialHandle) -> Result<BandConfig, SerialError>
     let mode_body = serial.send_at("AT+QNWPREFCFG=\"mode_pref\"", DEFAULT_TIMEOUT)?;
     cfg.mode_pref = parser::parse_qnwprefcfg_mode(&mode_body);
 
+    if let Ok(body) = serial.send_at("AT+QNWPREFCFG=\"nr5g_disable_mode\"", DEFAULT_TIMEOUT) {
+        cfg.nr5g_disable_mode = parser::parse_nr5g_disable_mode(&body);
+    }
     if let Ok(body) = serial.send_at("AT+QNWPREFCFG=\"lte_band\"", DEFAULT_TIMEOUT) {
         cfg.lte_bands = parser::parse_qnwprefcfg_bands(&body, "lte_band");
     }
@@ -167,6 +184,47 @@ pub fn set_mode(serial: &SerialHandle, mode: &str) -> Result<String, SerialError
     let cmd = format!("AT+QNWPREFCFG=\"mode_pref\",{mode}");
     serial.send_at(cmd, DEFAULT_TIMEOUT)?;
     Ok(mode.to_string())
+}
+
+pub fn set_nr5g_mode(serial: &SerialHandle, mode: u8) -> Result<u8, SerialError> {
+    if mode > 2 {
+        return Err(SerialError::ModemError(format!(
+            "invalid nr5g_disable_mode: {mode} (expected 0, 1, or 2)"
+        )));
+    }
+    let cmd = format!("AT+QNWPREFCFG=\"nr5g_disable_mode\",{mode}");
+    serial.send_at(cmd, DEFAULT_TIMEOUT)?;
+    Ok(mode)
+}
+
+pub fn default_bands(key: &str) -> Result<&'static str, String> {
+    match key {
+        "lte_band" => Ok(DEFAULT_LTE_BANDS),
+        "nr5g_band" => Ok(DEFAULT_NR5G_SA_BANDS),
+        "nsa_nr5g_band" => Ok(DEFAULT_NR5G_NSA_BANDS),
+        other => Err(format!("invalid band key: {other}")),
+    }
+}
+
+pub fn probe_ping(target: &str) -> bool {
+    Command::new("ping")
+        .args(["-c", "1", "-W", "2", target])
+        .status()
+        .map(|s| s.success())
+        .unwrap_or(false)
+}
+
+pub fn restart_interfaces(ifaces: &[String]) {
+    for iface in ifaces {
+        if iface.is_empty()
+            || !iface
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-')
+        {
+            continue;
+        }
+        let _ = Command::new("/sbin/ifup").arg(iface).status();
+    }
 }
 
 pub fn set_bands(serial: &SerialHandle, key: &str, band_list: &str) -> Result<(), SerialError> {
@@ -237,5 +295,13 @@ mod tests {
     fn test_format_band_list() {
         assert_eq!(format_band_list(&[78, 41, 78, 1]).unwrap(), "1:41:78");
         assert!(format_band_list(&[]).is_err());
+    }
+
+    #[test]
+    fn test_default_bands() {
+        assert!(default_bands("lte_band").unwrap().contains("41"));
+        assert!(default_bands("nr5g_band").unwrap().contains("78"));
+        assert_eq!(default_bands("nsa_nr5g_band").unwrap(), "0");
+        assert!(default_bands("bad").is_err());
     }
 }

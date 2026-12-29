@@ -9,17 +9,19 @@ mod watchdog;
 use clap::{Parser, Subcommand};
 use config::{
     Config, DEFAULT_BAUDRATE, DEFAULT_DEVICE, DEFAULT_LOCK_ROLLBACK_SECS,
-    DEFAULT_POLL_INTERVAL_SECS, DEFAULT_SOCKET, DEFAULT_WATCHDOG_TARGET,
+    DEFAULT_POLL_INTERVAL_SECS, DEFAULT_SOCKET, DEFAULT_WATCHDOG_COOLDOWN_SECS,
+    DEFAULT_WATCHDOG_FAIL_THRESHOLD, DEFAULT_WATCHDOG_INTERFACES, DEFAULT_WATCHDOG_INTERVAL_SECS,
+    DEFAULT_WATCHDOG_MAX_REBOOTS, DEFAULT_WATCHDOG_TARGET,
 };
 use ipc::{Request, SharedState};
 use log::{LevelFilter, Log, Metadata, Record};
 use serial::SerialWorker;
-use state::Snapshot;
+use state::{SimStatus, Snapshot};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
 use std::thread;
 use std::time::Duration;
-use watchdog::LockGuard;
+use watchdog::{LockGuard, NetworkWatchdog, WatchdogAction};
 
 struct StderrLogger;
 
@@ -68,6 +70,16 @@ enum Commands {
         watchdog_enabled: bool,
         #[arg(long, default_value = DEFAULT_WATCHDOG_TARGET)]
         watchdog_target: String,
+        #[arg(long, default_value = DEFAULT_WATCHDOG_INTERFACES)]
+        watchdog_interfaces: String,
+        #[arg(long, default_value_t = DEFAULT_WATCHDOG_INTERVAL_SECS)]
+        watchdog_interval: u64,
+        #[arg(long, default_value_t = DEFAULT_WATCHDOG_FAIL_THRESHOLD)]
+        watchdog_fail_threshold: u32,
+        #[arg(long, default_value_t = DEFAULT_WATCHDOG_COOLDOWN_SECS)]
+        watchdog_cooldown: u64,
+        #[arg(long, default_value_t = DEFAULT_WATCHDOG_MAX_REBOOTS)]
+        watchdog_max_reboots: u32,
     },
     /// Send an AT command (via daemon socket by default, or --direct to serial device)
     At {
@@ -108,6 +120,18 @@ enum Commands {
     /// Set network mode preference (AUTO, LTE, NR5G, LTE:NR5G)
     SetMode {
         mode: String,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+    /// Set NR5G SA/NSA mode (0=auto, 1=NSA only, 2=SA only)
+    SetNr5gMode {
+        mode: u8,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
+    /// Restore default RM520N-GL bands (lte_band, nr5g_band, or nsa_nr5g_band)
+    ResetBands {
+        key: String,
         #[arg(long, default_value = DEFAULT_SOCKET)]
         socket: PathBuf,
     },
@@ -220,11 +244,18 @@ fn run_daemon(cfg: Config) {
     let serial = worker.handle();
     let state: SharedState = Arc::new(RwLock::new(Snapshot::default()));
     let guard = Arc::new(LockGuard::new());
+    let watchdog = Arc::new(NetworkWatchdog::new(
+        cfg.watchdog_enabled,
+        cfg.watchdog_fail_threshold,
+        cfg.watchdog_cooldown,
+        cfg.watchdog_max_reboots,
+    ));
 
     // Background polling thread keeps cached status snapshot fresh and enforces lock rollback.
     let poll_state = Arc::clone(&state);
     let poll_serial = serial.clone();
     let poll_guard = Arc::clone(&guard);
+    let poll_watchdog = Arc::clone(&watchdog);
     let poll_interval = cfg.poll_interval.max(Duration::from_secs(1));
     thread::Builder::new()
         .name("rm520n-poller".to_string())
@@ -239,13 +270,61 @@ fn run_daemon(cfg: Config) {
             let prev = poll_state.read().unwrap().clone();
             let mut next = commands::collect_snapshot(&poll_serial, &prev);
             next.lock_guard = poll_guard.snapshot();
+            next.watchdog = poll_watchdog.snapshot();
             *poll_state.write().unwrap() = next;
             thread::sleep(poll_interval);
         })
         .expect("failed to spawn poller thread");
 
-    if let Err(e) = ipc::serve_forever(&cfg.socket, state, serial, guard, cfg.lock_rollback_timeout)
-    {
+    // Optional two-tier connectivity watchdog thread.
+    if cfg.watchdog_enabled {
+        let wd = Arc::clone(&watchdog);
+        let wd_state = Arc::clone(&state);
+        let wd_serial = serial.clone();
+        let wd_target = cfg.watchdog_target.clone();
+        let wd_ifaces = cfg.watchdog_interfaces.clone();
+        let wd_interval = cfg.watchdog_interval.max(Duration::from_secs(5));
+        thread::Builder::new()
+            .name("rm520n-watchdog".to_string())
+            .spawn(move || {
+                // Allow modem and network stack to settle after boot.
+                thread::sleep(Duration::from_secs(30));
+                loop {
+                    if commands::probe_ping(&wd_target) {
+                        wd.record_success();
+                    } else {
+                        let sim_ready = wd_state.read().unwrap().sim == Some(SimStatus::Ready);
+                        match wd.record_failure(sim_ready) {
+                            WatchdogAction::RestartInterfaces => {
+                                log::warn!("watchdog restarting interfaces: {:?}", wd_ifaces);
+                                commands::restart_interfaces(&wd_ifaces);
+                            }
+                            WatchdogAction::RebootModem => {
+                                log::warn!("watchdog rebooting modem (AT+CFUN=1,1)");
+                                if let Err(e) = commands::reboot_modem(&wd_serial) {
+                                    log::error!("watchdog modem reboot failed: {e}");
+                                }
+                            }
+                            WatchdogAction::Exhausted => {
+                                log::warn!("watchdog reached max reboots; waiting for recovery");
+                            }
+                            WatchdogAction::None => {}
+                        }
+                    }
+                    thread::sleep(wd_interval);
+                }
+            })
+            .expect("failed to spawn watchdog thread");
+    }
+
+    if let Err(e) = ipc::serve_forever(
+        &cfg.socket,
+        state,
+        serial,
+        guard,
+        watchdog,
+        cfg.lock_rollback_timeout,
+    ) {
         log::error!("IPC server failed: {e}");
         std::process::exit(1);
     }
@@ -265,6 +344,11 @@ fn main() {
             lock_rollback_timeout,
             watchdog_enabled,
             watchdog_target,
+            watchdog_interfaces,
+            watchdog_interval,
+            watchdog_fail_threshold,
+            watchdog_cooldown,
+            watchdog_max_reboots,
         } => {
             let cfg = Config {
                 device,
@@ -274,6 +358,14 @@ fn main() {
                 lock_rollback_timeout: Duration::from_secs(lock_rollback_timeout),
                 watchdog_enabled,
                 watchdog_target,
+                watchdog_interfaces: watchdog_interfaces
+                    .split_whitespace()
+                    .map(str::to_string)
+                    .collect(),
+                watchdog_interval: Duration::from_secs(watchdog_interval),
+                watchdog_fail_threshold,
+                watchdog_cooldown: Duration::from_secs(watchdog_cooldown),
+                watchdog_max_reboots,
             };
             run_daemon(cfg);
         }
@@ -366,6 +458,24 @@ fn main() {
                 &socket,
                 "set_mode",
                 serde_json::json!({ "mode": mode }),
+                Duration::from_secs(10),
+                false,
+            );
+        }
+        Commands::SetNr5gMode { mode, socket } => {
+            call_and_print(
+                &socket,
+                "set_nr5g_mode",
+                serde_json::json!({ "mode": mode }),
+                Duration::from_secs(10),
+                false,
+            );
+        }
+        Commands::ResetBands { key, socket } => {
+            call_and_print(
+                &socket,
+                "reset_bands",
+                serde_json::json!({ "key": key }),
                 Duration::from_secs(10),
                 false,
             );

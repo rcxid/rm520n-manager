@@ -357,6 +357,34 @@ pub fn parse_qnwprefcfg_mode(body: &str) -> Option<String> {
     None
 }
 
+/// Parse `AT+QNWPREFCFG="nr5g_disable_mode"`.
+/// `0` = SA+NSA auto, `1` = disable SA (NSA only), `2` = disable NSA (SA only).
+pub fn parse_nr5g_disable_mode(body: &str) -> Option<u8> {
+    for line in body.lines() {
+        if let Some(payload) = strip_prefix_payload(line, "+QNWPREFCFG:") {
+            let f = split_csv(payload);
+            if f.first().map(String::as_str) == Some("nr5g_disable_mode") {
+                return opt_u32(&f, 1).and_then(|v| if v <= 2 { Some(v as u8) } else { None });
+            }
+        }
+    }
+    None
+}
+
+/// Parse `AT+CNUM` (subscriber phone number stored on SIM).
+/// Example: `+CNUM: "","+8613800138000",145`
+pub fn parse_cnum(body: &str) -> Option<String> {
+    for line in body.lines() {
+        if let Some(payload) = strip_prefix_payload(line, "+CNUM:") {
+            let f = split_csv(payload);
+            if let Some(num) = opt_str(&f, 1) {
+                return Some(num);
+            }
+        }
+    }
+    None
+}
+
 /// Parse `AT+QNWPREFCFG="<key>"` band list (colon-separated numbers).
 /// Example: `+QNWPREFCFG: "nr5g_band",1:3:28:41:78:79`
 pub fn parse_qnwprefcfg_bands(body: &str, key: &str) -> Vec<u32> {
@@ -489,6 +517,15 @@ mod tests {
 
         assert_eq!(parse_data_interface("+QCFG: \"data_interface\",1,0"), Some(1));
         assert_eq!(parse_usbnet("+QCFG: \"usbnet\",0"), Some(0));
+        assert_eq!(
+            parse_nr5g_disable_mode("+QNWPREFCFG: \"nr5g_disable_mode\",2"),
+            Some(2)
+        );
+        assert_eq!(
+            parse_cnum("+CNUM: \"\",\"+8613800138000\",145"),
+            Some("+8613800138000".to_string())
+        );
+        assert_eq!(parse_cnum(""), None);
     }
 
     #[test]

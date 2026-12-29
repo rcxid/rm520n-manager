@@ -96,9 +96,17 @@ const methods = {
 		args: { mode: '' },
 		call: (req) => rpc_call('set_mode', { mode: req.args.mode })
 	},
+	set_nr5g_mode: {
+		args: { mode: 0 },
+		call: (req) => rpc_call('set_nr5g_mode', { mode: req.args.mode })
+	},
 	set_bands: {
 		args: { key: '', bands: [] },
 		call: (req) => rpc_call('set_bands', { key: req.args.key, bands: req.args.bands })
+	},
+	reset_bands: {
+		args: { key: '' },
+		call: (req) => rpc_call('reset_bands', { key: req.args.key })
 	},
 	lock_cell: {
 		args: { rat: '', pci: 0, arfcn: 0, earfcn: 0, scs: 0, band: 0 },

@@ -16,10 +16,24 @@ const callSetMode = rpc.declare({
 	expect: {}
 });
 
+const callSetNr5gMode = rpc.declare({
+	object: 'rm520nctl',
+	method: 'set_nr5g_mode',
+	params: ['mode'],
+	expect: {}
+});
+
 const callSetBands = rpc.declare({
 	object: 'rm520nctl',
 	method: 'set_bands',
 	params: ['key', 'bands'],
+	expect: {}
+});
+
+const callResetBands = rpc.declare({
+	object: 'rm520nctl',
+	method: 'reset_bands',
+	params: ['key'],
 	expect: {}
 });
 
@@ -80,6 +94,12 @@ return view.extend({
 			E('option', { 'value': 'LTE:NR5G', 'selected': data.mode_pref === 'LTE:NR5G' ? '' : null }, 'LTE:NR5G')
 		]);
 
+		const nr5gModeSelect = E('select', { 'class': 'cbi-input-select' }, [
+			E('option', { 'value': '0', 'selected': data.nr5g_disable_mode === 0 ? '' : null }, _('SA + NSA Auto')),
+			E('option', { 'value': '2', 'selected': data.nr5g_disable_mode === 2 ? '' : null }, _('SA Only')),
+			E('option', { 'value': '1', 'selected': data.nr5g_disable_mode === 1 ? '' : null }, _('NSA Only'))
+		]);
+
 		const lteInput = E('input', {
 			'class': 'cbi-input-text',
 			'style': 'width:100%',
@@ -113,7 +133,7 @@ return view.extend({
 
 			E('div', { 'class': 'cbi-section' }, [
 				E('h3', {}, _('Network Mode Preference')),
-				E('div', { 'style': 'display:flex;gap:8px;align-items:center' }, [
+				E('div', { 'style': 'display:flex;gap:8px;align-items:center;flex-wrap:wrap' }, [
 					modeSelect,
 					E('button', {
 						'class': 'btn cbi-button-apply',
@@ -122,7 +142,17 @@ return view.extend({
 								showResult(r, _('Mode preference updated to %s.').format(modeSelect.value));
 							});
 						}
-					}, _('Apply Mode'))
+					}, _('Apply Mode')),
+					nr5gModeSelect,
+					E('button', {
+						'class': 'btn cbi-button-apply',
+						'click': function () {
+							const m = parseInt(nr5gModeSelect.value, 10);
+							callSetNr5gMode(m).then(function (r) {
+								showResult(r, _('NR5G SA/NSA mode updated.'));
+							});
+						}
+					}, _('Apply SA/NSA'))
 				])
 			]),
 
@@ -132,41 +162,80 @@ return view.extend({
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('LTE Bands')),
 						E('td', { 'class': 'td left' }, lteInput),
-						E('td', { 'class': 'td right', 'style': 'width:15%' }, E('button', {
-							'class': 'btn cbi-button-apply',
-							'click': function () {
-								const bands = parseBands(lteInput.value);
-								callSetBands('lte_band', bands).then(function (r) {
-									showResult(r, _('LTE bands updated.'));
-								});
-							}
-						}, _('Apply')))
+						E('td', { 'class': 'td right', 'style': 'width:22%;white-space:nowrap' }, [
+							E('button', {
+								'class': 'btn cbi-button-apply',
+								'style': 'margin-right:6px',
+								'click': function () {
+									const bands = parseBands(lteInput.value);
+									callSetBands('lte_band', bands).then(function (r) {
+										showResult(r, _('LTE bands updated.'));
+									});
+								}
+							}, _('Apply')),
+							E('button', {
+								'class': 'btn cbi-button-reset',
+								'click': function () {
+									callResetBands('lte_band').then(function (r) {
+										if (r && r.ok && r.data && r.data.bands)
+											lteInput.value = r.data.bands;
+										showResult(r, _('LTE bands restored to default.'));
+									});
+								}
+							}, _('Reset Default'))
+						])
 					]),
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('NR5G SA Bands')),
 						E('td', { 'class': 'td left' }, saInput),
-						E('td', { 'class': 'td right', 'style': 'width:15%' }, E('button', {
-							'class': 'btn cbi-button-apply',
-							'click': function () {
-								const bands = parseBands(saInput.value);
-								callSetBands('nr5g_band', bands).then(function (r) {
-									showResult(r, _('NR5G SA bands updated.'));
-								});
-							}
-						}, _('Apply')))
+						E('td', { 'class': 'td right', 'style': 'width:22%;white-space:nowrap' }, [
+							E('button', {
+								'class': 'btn cbi-button-apply',
+								'style': 'margin-right:6px',
+								'click': function () {
+									const bands = parseBands(saInput.value);
+									callSetBands('nr5g_band', bands).then(function (r) {
+										showResult(r, _('NR5G SA bands updated.'));
+									});
+								}
+							}, _('Apply')),
+							E('button', {
+								'class': 'btn cbi-button-reset',
+								'click': function () {
+									callResetBands('nr5g_band').then(function (r) {
+										if (r && r.ok && r.data && r.data.bands)
+											saInput.value = r.data.bands;
+										showResult(r, _('NR5G SA bands restored to default.'));
+									});
+								}
+							}, _('Reset Default'))
+						])
 					]),
 					E('tr', { 'class': 'tr' }, [
 						E('td', { 'class': 'td left', 'style': 'width:20%;font-weight:600' }, _('NR5G NSA Bands')),
 						E('td', { 'class': 'td left' }, nsaInput),
-						E('td', { 'class': 'td right', 'style': 'width:15%' }, E('button', {
-							'class': 'btn cbi-button-apply',
-							'click': function () {
-								const bands = parseBands(nsaInput.value);
-								callSetBands('nsa_nr5g_band', bands).then(function (r) {
-									showResult(r, _('NR5G NSA bands updated.'));
-								});
-							}
-						}, _('Apply')))
+						E('td', { 'class': 'td right', 'style': 'width:22%;white-space:nowrap' }, [
+							E('button', {
+								'class': 'btn cbi-button-apply',
+								'style': 'margin-right:6px',
+								'click': function () {
+									const bands = parseBands(nsaInput.value);
+									callSetBands('nsa_nr5g_band', bands).then(function (r) {
+										showResult(r, _('NR5G NSA bands updated.'));
+									});
+								}
+							}, _('Apply')),
+							E('button', {
+								'class': 'btn cbi-button-reset',
+								'click': function () {
+									callResetBands('nsa_nr5g_band').then(function (r) {
+										if (r && r.ok && r.data && r.data.bands)
+											nsaInput.value = r.data.bands;
+										showResult(r, _('NR5G NSA bands restored to default.'));
+									});
+								}
+							}, _('Reset Default'))
+						])
 					])
 				])
 			]),

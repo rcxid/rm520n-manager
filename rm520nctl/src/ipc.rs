@@ -1,7 +1,7 @@
 use crate::commands;
 use crate::serial::{SerialError, SerialHandle};
 use crate::state::Snapshot;
-use crate::watchdog::LockGuard;
+use crate::watchdog::{LockGuard, NetworkWatchdog};
 use log::{info, warn};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -79,12 +79,14 @@ pub fn handle_request(
     state: &SharedState,
     serial: &SerialHandle,
     guard: &Arc<LockGuard>,
+    watchdog: &Arc<NetworkWatchdog>,
     lock_rollback_timeout: Duration,
 ) -> Response {
     match req.method.as_str() {
         "status" => {
             let mut snap = state.read().unwrap().clone();
             snap.lock_guard = guard.snapshot();
+            snap.watchdog = watchdog.snapshot();
             match serde_json::to_value(snap) {
                 Ok(v) => Response::ok(req.id, v),
                 Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
@@ -94,6 +96,7 @@ pub fn handle_request(
             let prev = state.read().unwrap().clone();
             let mut next = commands::collect_snapshot(serial, &prev);
             next.lock_guard = guard.snapshot();
+            next.watchdog = watchdog.snapshot();
             *state.write().unwrap() = next.clone();
             match serde_json::to_value(next) {
                 Ok(v) => Response::ok(req.id, v),
@@ -122,6 +125,37 @@ pub fn handle_request(
             };
             match commands::set_mode(serial, &mode) {
                 Ok(m) => Response::ok(req.id, serde_json::json!({ "mode_pref": m })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        "set_nr5g_mode" => {
+            let Some(mode) = req.params.get("mode").and_then(Value::as_u64) else {
+                return Response::err(req.id, "INVALID_PARAMS", "missing params.mode (0, 1, or 2)");
+            };
+            if mode > 2 {
+                return Response::err(
+                    req.id,
+                    "INVALID_PARAMS",
+                    "params.mode must be 0 (auto), 1 (NSA only), or 2 (SA only)",
+                );
+            }
+            match commands::set_nr5g_mode(serial, mode as u8) {
+                Ok(m) => Response::ok(req.id, serde_json::json!({ "nr5g_disable_mode": m })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
+        "reset_bands" => {
+            let key = req
+                .params
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or("");
+            let list = match commands::default_bands(key) {
+                Ok(l) => l,
+                Err(e) => return Response::err(req.id, "INVALID_PARAMS", e),
+            };
+            match commands::set_bands(serial, key, list) {
+                Ok(()) => Response::ok(req.id, serde_json::json!({ "key": key, "bands": list })),
                 Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
             }
         }
@@ -273,6 +307,7 @@ fn handle_client(
     state: SharedState,
     serial: SerialHandle,
     guard: Arc<LockGuard>,
+    watchdog: Arc<NetworkWatchdog>,
     lock_rollback_timeout: Duration,
 ) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
@@ -298,7 +333,7 @@ fn handle_client(
         }
 
         let resp = match serde_json::from_str::<Request>(trimmed) {
-            Ok(req) => handle_request(req, &state, &serial, &guard, lock_rollback_timeout),
+            Ok(req) => handle_request(req, &state, &serial, &guard, &watchdog, lock_rollback_timeout),
             Err(e) => Response::err(None, "INVALID_JSON", e.to_string()),
         };
 
@@ -317,6 +352,7 @@ pub fn serve_forever(
     state: SharedState,
     serial: SerialHandle,
     guard: Arc<LockGuard>,
+    watchdog: Arc<NetworkWatchdog>,
     lock_rollback_timeout: Duration,
 ) -> std::io::Result<()> {
     if let Some(parent) = socket_path.parent() {
@@ -335,7 +371,10 @@ pub fn serve_forever(
                 let st = Arc::clone(&state);
                 let ser = serial.clone();
                 let grd = Arc::clone(&guard);
-                thread::spawn(move || handle_client(stream, st, ser, grd, lock_rollback_timeout));
+                let wd = Arc::clone(&watchdog);
+                thread::spawn(move || {
+                    handle_client(stream, st, ser, grd, wd, lock_rollback_timeout)
+                });
             }
             Err(e) => {
                 warn!("unix socket accept error: {e}");
@@ -379,6 +418,7 @@ mod tests {
     fn test_handle_status_and_validation() {
         let state = Arc::new(RwLock::new(Snapshot::default()));
         let guard = Arc::new(LockGuard::new());
+        let watchdog = Arc::new(NetworkWatchdog::new(false, 3, Duration::from_secs(300), 3));
         let worker = SerialWorker::spawn("/dev/nonexistent-rm520n-test".to_string(), 115_200);
         let handle = worker.handle();
         let timeout = Duration::from_secs(120);
@@ -392,6 +432,7 @@ mod tests {
             &state,
             &handle,
             &guard,
+            &watchdog,
             timeout,
         );
         assert!(status_resp.ok);
@@ -406,10 +447,26 @@ mod tests {
             &state,
             &handle,
             &guard,
+            &watchdog,
             timeout,
         );
         assert!(!bad_mode.ok);
         assert_eq!(bad_mode.error.unwrap().code, "INVALID_PARAMS");
+
+        let bad_nr5g = handle_request(
+            Request {
+                id: Some(5),
+                method: "set_nr5g_mode".to_string(),
+                params: serde_json::json!({ "mode": 9 }),
+            },
+            &state,
+            &handle,
+            &guard,
+            &watchdog,
+            timeout,
+        );
+        assert!(!bad_nr5g.ok);
+        assert_eq!(bad_nr5g.error.unwrap().code, "INVALID_PARAMS");
 
         let bad_band = handle_request(
             Request {
@@ -420,6 +477,7 @@ mod tests {
             &state,
             &handle,
             &guard,
+            &watchdog,
             timeout,
         );
         assert!(!bad_band.ok);
@@ -435,6 +493,7 @@ mod tests {
             &state,
             &handle,
             &guard,
+            &watchdog,
             timeout,
         );
         assert!(confirm_resp.ok);

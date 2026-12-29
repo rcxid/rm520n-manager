@@ -18,7 +18,9 @@
 				"rm520nctl": [
 					"refresh",
 					"set_mode",
+					"set_nr5g_mode",
 					"set_bands",
+					"reset_bands",
 					"lock_cell",
 					"confirm_lock",
 					"unlock_cell",

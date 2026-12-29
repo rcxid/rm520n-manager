@@ -52,6 +52,30 @@ return view.extend({
 		o.default = '223.5.5.5';
 		o.depends('watchdog_enabled', '1');
 
+		o = s.option(form.Value, 'watchdog_interfaces', _('Watchdog Interfaces'));
+		o.default = 'wan_5g wan6_5g';
+		o.depends('watchdog_enabled', '1');
+
+		o = s.option(form.Value, 'watchdog_interval', _('Watchdog Interval (seconds)'));
+		o.datatype = 'range(5,600)';
+		o.default = '30';
+		o.depends('watchdog_enabled', '1');
+
+		o = s.option(form.Value, 'watchdog_fail_threshold', _('Failure Threshold'));
+		o.datatype = 'range(1,20)';
+		o.default = '3';
+		o.depends('watchdog_enabled', '1');
+
+		o = s.option(form.Value, 'watchdog_cooldown', _('Reboot Cooldown (seconds)'));
+		o.datatype = 'range(30,3600)';
+		o.default = '300';
+		o.depends('watchdog_enabled', '1');
+
+		o = s.option(form.Value, 'watchdog_max_reboots', _('Max Modem Reboots'));
+		o.datatype = 'range(0,20)';
+		o.default = '3';
+		o.depends('watchdog_enabled', '1');
+
 		const ops = m.section(form.NamedSection, 'main', 'global', _('Modem Maintenance'));
 		ops.anonymous = false;
 

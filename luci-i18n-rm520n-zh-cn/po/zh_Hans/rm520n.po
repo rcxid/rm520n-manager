@@ -306,3 +306,75 @@ msgstr "填入"
 
 msgid "Watchdog Target IP"
 msgstr "看门狗探测 IP"
+
+msgid "Apply SA/NSA"
+msgstr "应用 SA/NSA"
+
+msgid "China Broadnet"
+msgstr "中国广电"
+
+msgid "China Mobile"
+msgstr "中国移动"
+
+msgid "China Telecom"
+msgstr "中国电信"
+
+msgid "China Unicom"
+msgstr "中国联通"
+
+msgid "Disabled"
+msgstr "已禁用"
+
+msgid "Enabled"
+msgstr "已启用"
+
+msgid "Failure Threshold"
+msgstr "连续失败阈值"
+
+msgid "Failures"
+msgstr "失败次数"
+
+msgid "LTE bands restored to default."
+msgstr "LTE 频段已恢复默认。"
+
+msgid "Max Modem Reboots"
+msgstr "最大模组重启次数"
+
+msgid "NR5G NSA bands restored to default."
+msgstr "NR5G NSA 频段已恢复默认。"
+
+msgid "NR5G SA bands restored to default."
+msgstr "NR5G SA 频段已恢复默认。"
+
+msgid "NR5G SA/NSA mode updated."
+msgstr "NR5G SA/NSA 模式已更新。"
+
+msgid "NSA Only"
+msgstr "仅 NSA"
+
+msgid "Phone Number"
+msgstr "本机号码"
+
+msgid "Reboot Cooldown (seconds)"
+msgstr "重启冷却时间（秒）"
+
+msgid "Reboots"
+msgstr "已重启次数"
+
+msgid "Reset Default"
+msgstr "恢复默认"
+
+msgid "SA + NSA Auto"
+msgstr "SA + NSA 自动"
+
+msgid "SA Only"
+msgstr "仅 SA"
+
+msgid "Watchdog"
+msgstr "网络保活"
+
+msgid "Watchdog Interfaces"
+msgstr "保活重拉接口"
+
+msgid "Watchdog Interval (seconds)"
+msgstr "看门狗探测间隔（秒）"

@@ -57,6 +57,17 @@ function formatUsbnet(val) {
 	return (val !== null && val !== undefined && map[val]) ? map[val] : fmt(val);
 }
 
+function formatOperatorName(name) {
+	if (!name) return '-';
+	const map = {
+		'CHINA MOBILE': _('China Mobile'),
+		'CHN-CT': _('China Telecom'),
+		'CHN-UNICOM': _('China Unicom'),
+		'CHN-CBN': _('China Broadnet')
+	};
+	return map[name] || name;
+}
+
 function renderServingCell(cell) {
 	if (!cell)
 		return E('em', {}, _('No serving cell data.'));
@@ -190,8 +201,12 @@ return view.extend({
 
 		const modem = d.modem || {};
 		const op = d.operator || {};
+		const wd = d.watchdog || {};
 		const simText = (typeof d.sim === 'string') ? d.sim : (d.sim ? JSON.stringify(d.sim) : '-');
 		const updated = d.updated_at_unix ? new Date(d.updated_at_unix * 1000).toLocaleString() : '-';
+		const wdSummary = wd.enabled
+			? (_('Enabled') + ' · ' + _('Failures') + ': ' + fmt(wd.consecutive_failures) + ' · ' + _('Reboots') + ': ' + fmt(wd.reboots_used) + (wd.last_action ? ' (' + wd.last_action + ')' : ''))
+			: _('Disabled');
 
 		container.appendChild(E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Modem & SIM')),
@@ -201,9 +216,11 @@ return view.extend({
 				[_('Firmware'), fmt(modem.revision)],
 				[_('IMEI'), fmt(modem.imei)],
 				[_('SIM / IMSI / ICCID'), simText + ' / ' + fmt(modem.imsi) + ' / ' + fmt(modem.iccid)],
-				[_('Operator'), fmt(op.name) + (op.act !== null && op.act !== undefined ? ' (AcT ' + op.act + ')' : '')],
+				[_('Phone Number'), fmt(modem.phone)],
+				[_('Operator'), formatOperatorName(op.name) + (op.act !== null && op.act !== undefined ? ' (AcT ' + op.act + ')' : '')],
 				[_('Data Interface'), formatDataInterface(d.data_interface)],
 				[_('USB Mode'), formatUsbnet(d.usbnet)],
+				[_('Watchdog'), wdSummary],
 				[_('Last Updated'), updated]
 			])
 		]));
