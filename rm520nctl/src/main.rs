@@ -168,6 +168,13 @@ enum Commands {
         #[arg(long, default_value = DEFAULT_SOCKET)]
         socket: PathBuf,
     },
+    /// Enable or disable QMAP MPDN rule 0 (PDP 1 auto-connect for eth1)
+    SetQmap {
+        #[arg(long, default_value_t = true, action = clap::ArgAction::Set)]
+        enabled: bool,
+        #[arg(long, default_value = DEFAULT_SOCKET)]
+        socket: PathBuf,
+    },
     /// Manage SMS messages (list, send, delete)
     Sms {
         #[command(subcommand)]
@@ -536,6 +543,15 @@ fn main() {
                 &socket,
                 "reboot_modem",
                 serde_json::Value::Null,
+                Duration::from_secs(10),
+                false,
+            );
+        }
+        Commands::SetQmap { enabled, socket } => {
+            call_and_print(
+                &socket,
+                "set_qmap",
+                serde_json::json!({ "enabled": enabled }),
                 Duration::from_secs(10),
                 false,
             );

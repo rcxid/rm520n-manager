@@ -122,6 +122,10 @@ const methods = {
 	reboot_modem: {
 		call: () => rpc_call('reboot_modem', {})
 	},
+	set_qmap: {
+		args: { enabled: true },
+		call: (req) => rpc_call('set_qmap', { enabled: req.args.enabled })
+	},
 	sms_list: {
 		call: () => rpc_call('sms_list', {})
 	},

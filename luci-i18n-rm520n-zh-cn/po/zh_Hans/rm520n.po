@@ -480,3 +480,21 @@ msgstr "发件人"
 
 msgid "Time"
 msgstr "时间"
+
+msgid "Enable Auto-Connect"
+msgstr "启用自动拨号"
+
+msgid "QMAP Auto-Connect"
+msgstr "QMAP 自动拨号"
+
+msgid "QMAP MPDN rule 0 is disabled. Enable auto-connect so the RM520N-GL routes 5G data to eth1."
+msgstr "检测到 QMAP MPDN 规则 0 未启用，请点击启用自动拨号，让 RM520N-GL 将 5G 数据转发至 eth1。"
+
+msgid "WWAN Connected"
+msgstr "WWAN 已连接"
+
+msgid "WWAN Disconnected"
+msgstr "WWAN 未连接"
+
+msgid "WWAN IPv4 / IPv6"
+msgstr "WWAN IPv4 / IPv6"

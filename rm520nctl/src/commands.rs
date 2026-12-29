@@ -122,6 +122,13 @@ pub fn collect_snapshot(serial: &SerialHandle, prev: &Snapshot) -> Snapshot {
         }
     }
 
+    if let Ok(body) = serial.send_at("AT+QMAP=\"mpdn_rule\"", DEFAULT_TIMEOUT) {
+        parser::parse_qmap_mpdn_rule0(&body, &mut snap.qmap);
+    }
+    if let Ok(body) = serial.send_at("AT+QMAP=\"wwan\"", DEFAULT_TIMEOUT) {
+        parser::parse_qmap_wwan(&body, &mut snap.qmap);
+    }
+
     snap
 }
 
@@ -276,6 +283,17 @@ pub fn unlock_cell(serial: &SerialHandle, rat: &str) -> Result<(), SerialError> 
 
 pub fn reboot_modem(serial: &SerialHandle) -> Result<(), SerialError> {
     serial.send_at("AT+CFUN=1,1", Duration::from_secs(5))?;
+    Ok(())
+}
+
+/// Enable or disable QMAP MPDN rule 0 (PDP 1 auto-connect in NAT mode over PCIe/eth1).
+pub fn set_qmap_rule0(serial: &SerialHandle, enabled: bool) -> Result<(), SerialError> {
+    let cmd = if enabled {
+        "AT+QMAP=\"mpdn_rule\",0,1,0,0,1"
+    } else {
+        "AT+QMAP=\"mpdn_rule\",0,0,0,0,0"
+    };
+    serial.send_at(cmd, Duration::from_secs(5))?;
     Ok(())
 }
 

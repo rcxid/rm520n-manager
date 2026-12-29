@@ -278,6 +278,17 @@ pub fn handle_request(
             }
             Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
         },
+        "set_qmap" => {
+            let enabled = req
+                .params
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true);
+            match commands::set_qmap_rule0(serial, enabled) {
+                Ok(()) => Response::ok(req.id, serde_json::json!({ "enabled": enabled })),
+                Err(e) => Response::err(req.id, error_code(&e), e.to_string()),
+            }
+        }
         "sms_list" => match sms::list_sms(serial) {
             Ok(list) => match serde_json::to_value(list) {
                 Ok(v) => Response::ok(req.id, v),

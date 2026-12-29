@@ -160,6 +160,18 @@ pub struct LockGuardState {
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct QmapStatus {
+    /// Rule 0 enabled (`cid > 0 && auto_connect == 1`)
+    pub rule0_enabled: bool,
+    pub rule0_cid: Option<u32>,
+    pub rule0_ippt_mode: Option<u32>,
+    pub rule0_auto_connect: Option<u32>,
+    pub wwan_connected: bool,
+    pub wwan_ipv4: Option<String>,
+    pub wwan_ipv6: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 pub struct Snapshot {
     pub connected: bool,
     pub updated_at_unix: Option<u64>,
@@ -173,6 +185,7 @@ pub struct Snapshot {
     pub usbnet: Option<u32>,
     /// `0` = USB, `1` = PCIe (e.g. C8-668GL routes PCIe to `eth1`)
     pub data_interface: Option<u32>,
+    pub qmap: QmapStatus,
     pub lock_guard: LockGuardState,
     pub watchdog: WatchdogState,
 }

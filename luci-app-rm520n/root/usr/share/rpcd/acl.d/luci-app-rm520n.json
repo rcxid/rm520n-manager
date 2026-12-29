@@ -26,6 +26,7 @@
 					"confirm_lock",
 					"unlock_cell",
 					"reboot_modem",
+					"set_qmap",
 					"sms_send",
 					"sms_delete",
 					"at"

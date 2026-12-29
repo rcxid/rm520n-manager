@@ -1,5 +1,6 @@
 use crate::state::{
-    CaCarrier, ModemInfo, NeighborCell, OperatorInfo, ServingCell, SimStatus, TempReading,
+    CaCarrier, ModemInfo, NeighborCell, OperatorInfo, QmapStatus, ServingCell, SimStatus,
+    TempReading,
 };
 
 /// Split a comma-separated AT response payload while respecting double quotes.
@@ -432,6 +433,71 @@ pub fn parse_data_interface(body: &str) -> Option<u32> {
     None
 }
 
+/// Parse `AT+QMAP="mpdn_rule"` (rule 0).
+/// Example: `+QMAP: "MPDN_rule",0,1,0,0,1` (`rule_num,cid,vlan_id,ippt_mode,auto_connect`)
+pub fn parse_qmap_mpdn_rule0(body: &str, out: &mut QmapStatus) {
+    for line in body.lines() {
+        if let Some(payload) = strip_prefix_payload(line, "+QMAP:") {
+            let f = split_csv(payload);
+            let is_mpdn = f
+                .first()
+                .map(|s| s.eq_ignore_ascii_case("MPDN_rule"))
+                .unwrap_or(false);
+            if is_mpdn && opt_u32(&f, 1) == Some(0) {
+                let cid = opt_u32(&f, 2);
+                let ippt_mode = opt_u32(&f, 4);
+                let auto_connect = opt_u32(&f, 5);
+                out.rule0_cid = cid;
+                out.rule0_ippt_mode = ippt_mode;
+                out.rule0_auto_connect = auto_connect;
+                out.rule0_enabled = cid.unwrap_or(0) > 0 && auto_connect == Some(1);
+                return;
+            }
+        }
+    }
+}
+
+/// Parse `AT+QMAP="wwan"`.
+/// Example:
+/// `+QMAP: "WWAN",1,1,"IPV4","10.1.142.73"`
+/// `+QMAP: "WWAN",1,1,"IPV6","240e:471:e00:15a6:e97a:d5c0:c263:4ee"`
+pub fn parse_qmap_wwan(body: &str, out: &mut QmapStatus) {
+    out.wwan_connected = false;
+    out.wwan_ipv4 = None;
+    out.wwan_ipv6 = None;
+    for line in body.lines() {
+        if let Some(payload) = strip_prefix_payload(line, "+QMAP:") {
+            let f = split_csv(payload);
+            let is_wwan = f
+                .first()
+                .map(|s| s.eq_ignore_ascii_case("WWAN"))
+                .unwrap_or(false);
+            if !is_wwan {
+                continue;
+            }
+            let connected = opt_u32(&f, 1) == Some(1);
+            let proto = f.get(3).map(|s| s.to_ascii_uppercase());
+            let addr = opt_str(&f, 4);
+            if connected {
+                out.wwan_connected = true;
+            }
+            match proto.as_deref() {
+                Some("IPV4") => {
+                    if let Some(ip) = addr.filter(|s| s != "0.0.0.0") {
+                        out.wwan_ipv4 = Some(ip);
+                    }
+                }
+                Some("IPV6") => {
+                    if let Some(ip) = addr.filter(|s| s != "0:0:0:0:0:0:0:0") {
+                        out.wwan_ipv6 = Some(ip);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -526,6 +592,35 @@ mod tests {
             Some("+8613800138000".to_string())
         );
         assert_eq!(parse_cnum(""), None);
+    }
+
+    #[test]
+    fn test_parse_qmap_status() {
+        let mut q = QmapStatus::default();
+        parse_qmap_mpdn_rule0(
+            "+QMAP: \"MPDN_rule\",0,1,0,0,1\n+QMAP: \"MPDN_rule\",1,0,0,0,0",
+            &mut q,
+        );
+        assert!(q.rule0_enabled);
+        assert_eq!(q.rule0_cid, Some(1));
+        assert_eq!(q.rule0_ippt_mode, Some(0));
+        assert_eq!(q.rule0_auto_connect, Some(1));
+
+        parse_qmap_wwan(
+            "+QMAP: \"WWAN\",1,1,\"IPV4\",\"10.1.142.73\"\n+QMAP: \"WWAN\",1,1,\"IPV6\",\"240e:471:e00:15a6::1\"",
+            &mut q,
+        );
+        assert!(q.wwan_connected);
+        assert_eq!(q.wwan_ipv4.as_deref(), Some("10.1.142.73"));
+        assert_eq!(q.wwan_ipv6.as_deref(), Some("240e:471:e00:15a6::1"));
+
+        parse_qmap_wwan(
+            "+QMAP: \"WWAN\",0,1,\"IPV4\",\"0.0.0.0\"\n+QMAP: \"WWAN\",0,1,\"IPV6\",\"0:0:0:0:0:0:0:0\"",
+            &mut q,
+        );
+        assert!(!q.wwan_connected);
+        assert_eq!(q.wwan_ipv4, None);
+        assert_eq!(q.wwan_ipv6, None);
     }
 
     #[test]

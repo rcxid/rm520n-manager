@@ -29,6 +29,13 @@ const callUnlockCell = rpc.declare({
 	expect: {}
 });
 
+const callSetQmap = rpc.declare({
+	object: 'rm520nctl',
+	method: 'set_qmap',
+	params: ['enabled'],
+	expect: {}
+});
+
 function fmt(val, suffix) {
 	if (val === null || val === undefined || val === '')
 		return '-';
@@ -201,12 +208,34 @@ return view.extend({
 
 		const modem = d.modem || {};
 		const op = d.operator || {};
+		const qmap = d.qmap || {};
 		const wd = d.watchdog || {};
 		const simText = (typeof d.sim === 'string') ? d.sim : (d.sim ? JSON.stringify(d.sim) : '-');
 		const updated = d.updated_at_unix ? new Date(d.updated_at_unix * 1000).toLocaleString() : '-';
+		const qmapText = qmap.rule0_enabled
+			? (_('Enabled') + ' (PDP ' + fmt(qmap.rule0_cid) + (qmap.wwan_connected ? ', ' + _('WWAN Connected') : ', ' + _('WWAN Disconnected')) + ')')
+			: _('Disabled');
 		const wdSummary = wd.enabled
 			? (_('Enabled') + ' · ' + _('Failures') + ': ' + fmt(wd.consecutive_failures) + ' · ' + _('Reboots') + ': ' + fmt(wd.reboots_used) + (wd.last_action ? ' (' + wd.last_action + ')' : ''))
 			: _('Disabled');
+
+		if (d.connected && d.data_interface === 1 && !qmap.rule0_enabled) {
+			container.appendChild(E('div', { 'class': 'alert-message warning' }, [
+				E('p', {}, _('QMAP MPDN rule 0 is disabled. Enable auto-connect so the RM520N-GL routes 5G data to eth1.')),
+				E('button', {
+					'class': 'btn cbi-button-apply',
+					'style': 'margin-top:8px',
+					'click': function (ev) {
+						ev.target.disabled = true;
+						callSetQmap(true)
+							.then(function () { return callRefresh(); })
+							.then(function (r) { this.renderBody(container, r); }.bind(this))
+							.catch(function (e) { ui.addNotification(null, E('p', {}, e.message), 'danger'); })
+							.finally(function () { ev.target.disabled = false; });
+					}.bind(this)
+				}, _('Enable Auto-Connect'))
+			]));
+		}
 
 		container.appendChild(E('div', { 'class': 'cbi-section' }, [
 			E('h3', {}, _('Modem & SIM')),
@@ -220,6 +249,8 @@ return view.extend({
 				[_('Operator'), formatOperatorName(op.name) + (op.act !== null && op.act !== undefined ? ' (AcT ' + op.act + ')' : '')],
 				[_('Data Interface'), formatDataInterface(d.data_interface)],
 				[_('USB Mode'), formatUsbnet(d.usbnet)],
+				[_('QMAP Auto-Connect'), qmapText],
+				[_('WWAN IPv4 / IPv6'), fmt(qmap.wwan_ipv4) + ' / ' + fmt(qmap.wwan_ipv6)],
 				[_('Watchdog'), wdSummary],
 				[_('Last Updated'), updated]
 			])
