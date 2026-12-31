@@ -46,13 +46,13 @@ return view.extend({
 		]);
 	},
 
-	renderList: function (container, res) {
+	renderList: function (container, res, simReady) {
 		while (container.firstChild)
 			container.removeChild(container.firstChild);
 
 		if (!res || !res.ok) {
 			const code = (res && res.error) ? res.error.code : '';
-			const msg = code === 'SIM_NOT_READY'
+			const msg = (code === 'SIM_NOT_READY' || !simReady)
 				? _('No SIM card detected; SMS storage cannot be read without a SIM card.')
 				: ((res && res.error && res.error.message) ? res.error.message : _('Failed to load SMS messages.'));
 			container.appendChild(E('div', { 'class': 'alert-message warning' }, msg));
@@ -106,7 +106,7 @@ return view.extend({
 		const simReady = Boolean(statusRes && statusRes.ok && statusRes.data && statusRes.data.sim === 'ready');
 
 		const listBox = E('div', { 'style': 'margin-top:10px' });
-		this.renderList(listBox, initialSms);
+		this.renderList(listBox, initialSms, simReady);
 
 		const toInput = E('input', {
 			'class': 'cbi-input-text',
@@ -123,10 +123,15 @@ return view.extend({
 
 		const refreshBtn = E('button', {
 			'class': 'btn cbi-button-action',
+			'disabled': simReady ? null : 'disabled',
 			'click': function (ev) {
+				if (!simReady) return;
 				ev.target.disabled = true;
-				callSmsList()
-					.then(function (r) { self.renderList(listBox, r); })
+				Promise.all([callStatus(), callSmsList()])
+					.then(function (pair) {
+						const ready = Boolean(pair[0] && pair[0].ok && pair[0].data && pair[0].data.sim === 'ready');
+						self.renderList(listBox, pair[1], ready);
+					})
 					.finally(function () { ev.target.disabled = false; });
 			}
 		}, _('Refresh Inbox'));

@@ -295,7 +295,9 @@ pub fn handle_request(
                 Err(e) => Response::err(req.id, "SERIALIZE_ERROR", e.to_string()),
             },
             Err(SerialError::ModemError(ref msg))
-                if msg.contains("CMS ERROR: 310") || msg.contains("CME ERROR: 10") =>
+                if state.read().unwrap().sim != Some(SimStatus::Ready)
+                    || msg.contains("CMS ERROR: 310")
+                    || msg.contains("CME ERROR: 10") =>
             {
                 Response::err(
                     req.id,
